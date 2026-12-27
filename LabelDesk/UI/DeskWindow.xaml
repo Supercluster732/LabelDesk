@@ -1,0 +1,52 @@
+<Window x:Class="LabelDesk.UI.DeskWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Style="{StaticResource {x:Type Window}}" Title="LabelDesk  ·  标签工作台" Width="1360" Height="880" MinWidth="1000" MinHeight="680" WindowStartupLocation="CenterScreen"
+ AllowDrop="True" Drop="OnFiles" PreviewKeyDown="HotKey" Closing="ClosingWindow">
+ <Grid Background="#F2F5F7">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border Background="#142B3B">
+     <DockPanel LastChildFill="False">
+       <StackPanel DockPanel.Dock="Top">
+         <Border Width="43" Height="43" Margin="0,22,0,6" Background="#5DE2C1" CornerRadius="12">
+           <Viewbox Margin="9"><Path Fill="#112D3B" Data="M0,0H5V20H0Z M8,0H10V16H8Z M13,0H17V16H13Z M20,0H23V16H20Z M8,19H23V22H8Z"/></Viewbox>
+         </Border>
+         <TextBlock Text="LabelDesk" HorizontalAlignment="Center" Foreground="White" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,24"/>
+         <Button x:Name="NavWork" Style="{StaticResource Rail}" Click="WorkClick"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A9;" HorizontalAlignment="Center" FontSize="21" Margin="0,0,0,8"/><TextBlock Text="工作台" HorizontalAlignment="Center"/></StackPanel></Button>
+         <Button x:Name="NavEdit" Style="{StaticResource Rail}" Click="EditorClick"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70F;" HorizontalAlignment="Center" FontSize="21" Margin="0,0,0,8"/><TextBlock Text="模板设计"/></StackPanel></Button>
+         <Button x:Name="NavLibrary" Style="{StaticResource Rail}" Click="LibraryClick"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B7;" HorizontalAlignment="Center" FontSize="21" Margin="0,0,0,8"/><TextBlock Text="模板库" HorizontalAlignment="Center"/></StackPanel></Button>
+       </StackPanel>
+       <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,16">
+         <Button x:Name="NavPrint" Style="{StaticResource Rail}" Click="DeviceClick"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE749;" HorizontalAlignment="Center" FontSize="21" Margin="0,0,0,8"/><TextBlock Text="打印设置"/></StackPanel></Button>
+         <Button Style="{StaticResource Rail}" Click="HelpClick" ToolTip="操作指南  F1"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE897;" HorizontalAlignment="Center" FontSize="18" Margin="0,0,0,7"/><TextBlock Text="帮助" HorizontalAlignment="Center"/></StackPanel></Button>
+         <TextBlock Text="v1.0" HorizontalAlignment="Center" FontSize="11" Foreground="#93ABBA" Margin="0,8,0,0"/>
+       </StackPanel>
+     </DockPanel>
+   </Border>
+   <Grid Grid.Column="1">
+     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
+     <ContentControl x:Name="PageHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+     <Border Grid.Row="1" Background="White" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="19,0">
+       <DockPanel>
+         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+           <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="12,0,6,0" Foreground="{StaticResource Accent}"/>
+           <TextBlock Style="{StaticResource MutedText}" Text="本地识别"/>
+           <Border Width="1" Height="12" Background="{StaticResource Line}" Margin="15,0"/>
+           <Button x:Name="QueueLabel" Click="DeviceClick" Style="{StaticResource Flat}" Padding="1,2"/>
+         </StackPanel>
+         <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" Style="{StaticResource MutedText}" Text="就绪"/>
+       </DockPanel>
+     </Border>
+   </Grid>
+   <Grid x:Name="BusyPanel" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#65122A3B">
+     <Border Width="404" Background="White" VerticalAlignment="Center" Padding="26,24" CornerRadius="14">
+       <StackPanel>
+         <TextBlock x:Name="BusyTitle" Style="{StaticResource H}"/>
+         <ProgressBar Height="4" Margin="0,19,0,11" BorderThickness="0" Foreground="{StaticResource Accent}" Background="{StaticResource Mint}" IsIndeterminate="True"/>
+         <TextBlock x:Name="BusyLine" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+         <Button x:Name="Stop" Content="停止后续任务" Click="StopClick" HorizontalAlignment="Right" Style="{StaticResource Small}" Margin="0,15,0,0"/>
+       </StackPanel>
+     </Border>
+   </Grid>
+ </Grid>
+</Window>
+

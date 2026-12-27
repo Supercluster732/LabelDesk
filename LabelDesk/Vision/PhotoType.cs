@@ -1,0 +1,313 @@
+using LabelDesk.Printing;
+using OpenCvSharp;
+using SkiaSharp;
+
+namespace LabelDesk.Vision;
+
+// Fit physical ink bounds, not the padded text detector rectangles. The family is
+// a suggestion from locally installed outlines and never a claim about provenance.
+internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
+{
+    readonly double sx=gray.Width/width,sy=gray.Height/height;
+    static double Mm(double a)=>Math.Round(a,3);
+    Rect Pixels(Mark area)=>Geometry.Pixels(area,mask,width,height);
+    Mark MarkOf(Rect a)=>new(a.X/sx,a.Y/sy,a.Width/sx,a.Height/sy);
+    public string Chinese {get;private set;}="Microsoft YaHei";
+    public string Latin {get;private set;}="Segoe UI";
+    public bool ChineseUncertain {get;private set;}=true;
+    public bool LatinUncertain {get;private set;}=true;
+    public string Notes {get;private set;}="";
+    static bool Cjk(string s)=>s.Any(c=>c is >= '\u3400' and <= '\u9fff');
+
+    public Mark Ink(Mark region,bool expand=true)
+    {
+        var rect=Pixels(expand?region.Expand(.10,.105):region);
+        if(rect.Width<3||rect.Height<3)return region;
+        using var patch=new Mat(mask,rect);
+        var r=Cv2.BoundingRect(patch);
+        if(r.Width<2||r.Height<2)return region;
+        return MarkOf(new(rect.X+r.X,rect.Y+r.Y,r.Width,r.Height));
+    }
+    public Mark Bars(Mark detected)
+    {
+        var a=Pixels(detected.Expand(0,.45));
+        if(a.Width<20||a.Height<10)return detected;
+        using var crop=new Mat(mask,a);
+        using var rows=new Mat();
+        Cv2.Reduce(crop,rows,ReduceDimension.Column,ReduceTypes.Avg,MatType.CV_32F);
+        rows.GetArray(out float[] density);
+        // Walk outward from the bar body. End guards and the number underneath
+        // have much less ink than the full symbol.
+        int y=density.Length/2, bottom=y;
+        double cutoff=density.Order().ElementAt(y)*.32;
+        while(y>0&&density[y-1]>cutoff)y--;
+        while(bottom+1<density.Length&&density[bottom+1]>cutoff)bottom++;
+        if(bottom-y<detected.H*sy*.65)return detected;
+        return new(detected.X,(a.Y+y)/sy,detected.W,(bottom-y+1)/sy);
+    }
+    static SKFont Typeface(string name,float pixels)=>new(Render.Face(name,false),pixels)
+        {Subpixel=true,LinearMetrics=true,Hinting=SKFontHinting.None,Edging=SKFontEdging.Antialias};
+
+    // Optical comparison uses the whole glyph silhouette. Account for a small
+    // capture blur and the very limited number of pixels in a phone photograph.
+    double Similarity(string text,string family,Mark ink)
+    {
+        var rect=Pixels(ink);
+        if(rect.Width<5||rect.Height<6||text.Length is 0 or >100)return 0;
+        using var font=Typeface(family,48);
+        if(!font.ContainsGlyphs(text))return 0;
+        font.MeasureText(text,out var bounds);
+        if(bounds.Width<=1||bounds.Height<=1)return 0;
+        int w=Math.Max(2,(int)Math.Ceiling(bounds.Width)),h=Math.Max(2,(int)Math.Ceiling(bounds.Height));
+        using SKBitmap bitmap=new(w,h,SKColorType.Gray8,SKAlphaType.Opaque);
+        using var canvas=new SKCanvas(bitmap);
+        using var white=new SKPaint{Color=SKColors.White,IsAntialias=true};
+        canvas.Clear(SKColors.Black);
+        canvas.DrawText(text,-bounds.Left,-bounds.Top,SKTextAlign.Left,font,white);
+        canvas.Flush();
+        using var sample=Mat.FromPixelData(h,w,MatType.CV_8UC1,bitmap.GetPixels(),bitmap.RowBytes);
+        using var target=new Mat(gray,rect);
+        using var blurred=new Mat();
+        using var result=new Mat();
+        using var whiteInk=new Mat();
+        target.ConvertTo(whiteInk,MatType.CV_8UC1,-1,210);
+        double best=0;
+        for(int adjust=-1;adjust<=1;adjust++)
+        {
+            using var glyph=sample.Resize(new Size(rect.Width+adjust,rect.Height),0,0,InterpolationFlags.Area);
+            Cv2.GaussianBlur(glyph,blurred,new Size(3,3),.72);
+            using var padded=new Mat();
+            Cv2.CopyMakeBorder(blurred,padded,1,1,2,2,BorderTypes.Constant,Scalar.Black);
+            Cv2.MatchTemplate(padded,whiteInk,result,TemplateMatchModes.CCoeffNormed);
+            Cv2.MinMaxLoc(result,out _,out double correlation);
+            best=Math.Max(best,correlation);
+        }
+        var ratio=(double)rect.Width/rect.Height*h/w;
+        return best-.13*Math.Min(1,Math.Abs(Math.Log(ratio)));
+    }
+    public void Choose(IReadOnlyList<TextLine> lines)
+    {
+        string[] cn=["HarmonyOS Sans SC","Microsoft YaHei","SimHei","DengXian","Noto Sans SC","SimSun"];
+        string[] en=["HarmonyOS Sans SC","Segoe UI","Arial","Microsoft YaHei","Calibri","Verdana","DengXian"];
+        (string name,bool uncertain,double score) Rank(bool chinese,string[] faces,string fallback)
+        {
+            var examples=lines.Where(l=>l.Score>=.90&&l.Text.Length is >=3 and <=28&&l.Region.H>=1&&
+                l.Region.H<=4&&l.Region.W>l.Region.H*2&&Cjk(l.Text)==chinese&&
+                (chinese?Regex.IsMatch(l.Text,@"^[一-鿿0-9]+$"):Regex.IsMatch(l.Text,@"^[A-Za-z0-9./:-]+$")))
+                .OrderByDescending(l=>l.Score).Take(10).Select(l=>(l.Text,Ink(l.Region))).ToArray();
+            if(examples.Length==0)return (fallback,true,0);
+            var scores=new List<(string family,double score)>();
+            foreach(var family in faces)
+            {
+                try
+                {
+                    var values=examples.Select(e=>Similarity(e.Text,family,e.Item2)).OrderDescending().ToList();
+                    scores.Add((family,values.Take(Math.Max(1,(int)Math.Ceiling(values.Count*.75))).Average()));
+                }
+                catch(InvalidDataException){} // This family is absent on the current workstation.
+            }
+            var ranked=scores.OrderByDescending(v=>v.score).ToList();
+            if(ranked.Count==0)return (fallback,true,0);
+            var top=ranked[0];
+            return (top.family,examples.Length<2||top.score<.63||ranked.Count>1&&top.score-ranked[1].score<.012,top.score);
+        }
+        var c=Rank(true,cn,Chinese);var l=Rank(false,en,Latin);
+        Chinese=c.name;ChineseUncertain=c.uncertain;
+        Latin=l.name;LatinUncertain=l.uncertain;
+        static string Fit(string script,string family,bool uncertain,double score) =>
+            $"{script} · {family}"+(score<=0?"（缺少清晰样字）":uncertain?"（需核对）":"");
+        Notes=Fit("中文",Chinese,c.uncertain,c.score)+"\n"+Fit("英文与数字",Latin,l.uncertain,l.score);
+    }
+    public string Face(string text)=>Cjk(text)?Chinese:Latin;
+    public bool Uncertain(string text)=>Cjk(text)?ChineseUncertain:LatinUncertain;
+    public static double Em(string text,string family,Mark r)
+    {
+        if(text.Length==0)return 1.75;
+        using var font=Typeface(family,120);
+        font.MeasureText(text,out var bbox);
+        if(bbox.Width<1||bbox.Height<1)return 1.75;
+        double byWidth=r.W*120/bbox.Width,byHeight=r.H*120/bbox.Height;
+        return Mm(Math.Clamp(byWidth,Math.Max(.5,byHeight*.8),Math.Max(.6,byHeight*1.24)));
+    }
+    // Compare what a 600-dpi printer would actually draw to the corresponding
+    // photographic line. The detector provides a search window, not the final
+    // baseline or font size. No anisotropic scaling is used for fitting.
+    public void FitLine(Element e,string text,Mark ink)
+    {
+        if(text.Length is 0 or >110||ink.H is <.55 or >10||ink.W<.5)return;
+        var area=Pixels(ink.Expand(Math.Max(.48,ink.W*.035),.35));
+        if(area.Width<4||area.Height<4)return;
+        using var src=new Mat(gray,area);
+        double kx=Render.Scale/sx,ky=Render.Scale/sy;
+        using var target=src.Resize(new Size((int)Math.Round(area.Width*kx),(int)Math.Round(area.Height*ky)),0,0,InterpolationFlags.Cubic);
+        target.ConvertTo(target,MatType.CV_8UC1,-1,205);
+        using var black=new SKPaint{Color=SKColors.Black,IsAntialias=true};
+        var best=double.NegativeInfinity;
+        (double em,double x,double y,double w,double h) hit=default;
+        using var score=new Mat();
+        for(int step=-14;step<=14;step++)
+        {
+            double em=Mm(e.TextMm*(1+step*.0036));
+            using var font=Typeface(e.Font,(float)(em*Render.Scale));
+            font.MeasureText(text,out var bounds,black);
+            int w=(int)Math.Ceiling(bounds.Width),h=(int)Math.Ceiling(bounds.Height);
+            if(w<4||h<5||w+4>target.Width||h+4>target.Height)continue;
+            using var raster=new SKBitmap(w+4,h+4,SKColorType.Gray8,SKAlphaType.Opaque);
+            using var canvas=new SKCanvas(raster);
+            canvas.Clear(SKColors.White);
+            canvas.DrawText(text,2-bounds.Left,2-bounds.Top,SKTextAlign.Left,font,black);canvas.Flush();
+            using var raw=Mat.FromPixelData(h+4,w+4,MatType.CV_8UC1,raster.GetPixels(),raster.RowBytes);
+            using var model=raw.Threshold(144,255,ThresholdTypes.BinaryInv);
+            Cv2.GaussianBlur(model,model,new Size(9,9),Math.Clamp(kx*.73,.75,2.4));
+            Cv2.MatchTemplate(target,model,score,TemplateMatchModes.CCorrNormed);
+            Cv2.MinMaxLoc(score,out _,out double fit,out _,out Point pos);
+            fit-=Math.Abs(step)*.0003;
+            if(fit<=best)continue;
+            best=fit;
+            hit=(em,area.X/sx+Render.Mm(pos.X+2),area.Y/sy+Render.Mm(pos.Y+2),Render.Mm(w),Render.Mm(h));
+        }
+        if(best<.65){e.NeedsReview=true;return;}
+        if(best<.80)e.NeedsReview=true;
+        e.TextMm=hit.em;
+        if(e.Barcode)
+        {
+            e.CaptionX=Mm(Math.Clamp(hit.x-e.X,-2,4));
+            e.CaptionY=Mm(Math.Clamp(hit.y+(hit.h-hit.em)*.5-(e.Y+e.H+.12),-.1,1.5));
+        }
+        else if(!e.Frame)
+        {
+            e.H=Mm(Math.Max(hit.h+.16,e.TextMm*1.08));
+            e.X=Mm(Math.Max(.02,hit.x));
+            e.Y=Mm(Math.Max(.02,hit.y+(hit.h-e.H)*.5));
+            e.W=Mm(Math.Min(width-e.X,Math.Max(hit.w+.2,Render.TextWidth(text,e)+.12)));
+        }
+    }
+    // A Chinese field title and a long Latin value often have different
+    // baselines. Locate the gap just after the colon in the actual ink, then
+    // estimate the two sizes independently. Keep bindings intact on the value.
+    public bool TryFieldPair(Element row,string printed,Mark ink,out Element label,out Element value)
+    {
+        label=value=row;
+        int colon=row.Content.IndexOf(':');
+        if(colon<2||colon>22||row.Frame||printed.Length<colon+4)return false;
+        var title=row.Content[..(colon+1)];
+        if(!(Cjk(title)||title=="CMIIT ID:")||!printed.StartsWith(title,StringComparison.Ordinal))return false;
+        var body=printed[title.Length..].TrimStart();
+        if(body.Length<3||Cjk(body)||!char.IsAsciiLetterOrDigit(body[0]))return false;
+        var rect=Pixels(ink);
+        if(rect.Width<20||rect.Height<8)return false;
+        var left=row.Copy();left.Content=title;left.Font=Face(title);
+        var right=row.Copy();right.Content=row.Content[title.Length..].TrimStart();right.Font=Face(body);
+        var id=title[..^1];
+        left.Name=id+"标头";right.Name=id;
+        var titleWidth=Render.TextWidth(title,left);
+        var bodyWidth=Render.TextWidth(body,right);
+        int aim=(int)Math.Round(rect.Width*titleWidth/(titleWidth+bodyWidth));
+        int tolerance=Math.Max(2,(int)Math.Round(rect.Height*.22));
+        using var pixels=new Mat(mask,rect);
+        using var profile=new Mat();
+        Cv2.Reduce(pixels,profile,ReduceDimension.Row,ReduceTypes.Max,MatType.CV_8U);
+        profile.GetArray(out byte[] cols);
+        int split=Enumerable.Range(1,rect.Width-2).Where(i=>Math.Abs(i-aim)<=tolerance&&cols[i]==0)
+            .OrderBy(i=>Math.Abs(i-aim)).FirstOrDefault();
+        if(split==0)return false;
+        bool Measure(Element piece,string text,Rect box)
+        {
+            var region=Ink(MarkOf(box),false);
+            var size=Em(text,piece.Font,region);
+            if(size<row.TextMm*.82||size>row.TextMm*1.18)return false;
+            piece.TextMm=size;piece.NeedsReview=false;
+            FitLine(piece,text,region);
+            if(piece.NeedsReview)return false;
+            piece.NeedsReview=row.NeedsReview||Uncertain(text);
+            return true;
+        }
+        if(!Measure(left,title,new(rect.X,rect.Y,split,rect.Height))||
+           !Measure(right,body,new(rect.X+split,rect.Y,rect.Width-split,rect.Height)))return false;
+        if(left.X+Render.TextWidth(title,left)>right.X+.15)return false;
+        label=left;value=right;
+        return true;
+    }
+    // Recover a visible gap even when OCR returned adjacent letters. The split
+    // follows measured glyph advances and blank columns, never a product name.
+    List<(int pos,int x,int end)> Gaps(string text,Mark mark)
+    {
+        List<(int,int,int)> results=[];
+        if(text.Length is <2 or >140)return results;
+        var rect=Pixels(mark);
+        if(rect.Width<6||rect.Height<6)return results;
+        using var section=new Mat(mask,rect);
+        using var row=new Mat();
+        Cv2.Reduce(section,row,ReduceDimension.Row,ReduceTypes.Max,MatType.CV_8U);
+        row.GetArray(out byte[] profile);
+        List<(int x,int end)> gaps=[];
+        for(int i=0;i<profile.Length;)
+        {
+            if(profile[i]>0){i++;continue;}
+            int a=i;
+            while(i<profile.Length&&profile[i]==0)i++;
+            if(a>0&&i<profile.Length&&i-a>=Math.Max(4,rect.Height*.27))gaps.Add((a,i));
+        }
+        if(gaps.Count==0)return results;
+        using var font=Typeface(Face(text),60);
+        var positions=Enumerable.Range(1,text.Length-1).Select(i=>font.MeasureText(text[..i])).ToArray();
+        double total=font.MeasureText(text);
+        double remove=gaps.Sum(g=>Math.Max(0,g.end-g.x-rect.Height*.12));
+        int last=0;double shift=0;
+        foreach(var gap in gaps)
+        {
+            double cut=(gap.x+rect.Height*.06-shift)/Math.Max(1,rect.Width-remove)*total;
+            int k=Enumerable.Range(1,text.Length-1).MinBy(i=>Math.Abs(positions[i-1]-cut));
+            if(k>last){results.Add((k,gap.x,gap.end));last=k;}
+            shift+=Math.Max(0,gap.end-gap.x-rect.Height*.12);
+        }
+        return results;
+    }
+    public IEnumerable<TextLine> Separate(TextLine line)
+    {
+        var ink=Ink(line.Region);
+        string raw=line.Text.Trim().Normalize(NormalizationForm.FormKC);
+        if(raw.Length<2||line.Region.H>4){yield return line;yield break;}
+        if(Regex.IsMatch(raw,@"[\u3400-\u9fff]\.www\.",RegexOptions.IgnoreCase))
+        {
+            var corrected=Regex.Replace(raw,@"(?<=[\u3400-\u9fff])\.(?=www\.)",":",RegexOptions.IgnoreCase);
+            if(Similarity(corrected,Face(raw),ink)>Similarity(raw,Face(raw),ink))raw=corrected;
+        }
+        var compact=Regex.Replace(raw,@"\s+","");
+        var gaps=Gaps(compact,ink);
+        if(Analyzer.Key(raw)==null)
+        {
+            var gap=gaps.OrderByDescending(g=>g.end-g.x).FirstOrDefault();
+            if(gap.end-gap.x>ink.H*sy*.84&&gap.pos>0&&gap.pos<compact.Length)
+            {
+                yield return new(compact[..gap.pos],line.Score,new(ink.X,ink.Y,gap.x/sx,ink.H));
+                yield return new(compact[gap.pos..],line.Score,new(ink.X+gap.end/sx,ink.Y,ink.W-gap.end/sx,ink.H));
+                yield break;
+            }
+        }
+        string restored=compact;
+        foreach(var g in gaps.OrderByDescending(g=>g.pos))
+        {
+            if(char.IsLetterOrDigit(compact[g.pos-1])&&char.IsLetterOrDigit(compact[g.pos])&&
+                !(char.IsDigit(compact[g.pos-1])&&char.IsDigit(compact[g.pos])))
+                restored=restored.Insert(g.pos," ");
+        }
+        if(restored!=raw&&!raw.Contains("://")&&Similarity(restored,Face(raw),ink)>.02+Similarity(raw,Face(raw),ink))raw=restored;
+        yield return new(raw,line.Score,line.Region);
+    }
+    // Verify both printed characters separately. Recognizing just the top glyph
+    // of a vertical mark must not turn it into a large single-character title.
+    public List<TextLine> Certificate(Mark frame)
+    {
+        var lines=new List<TextLine>();
+        foreach(var (glyph,top) in new[]{("合",.242),("格",.44)})
+        {
+            var r=Ink(new Mark(frame.X+.41*frame.W,frame.Y+frame.H*top,frame.W*.18,frame.H*.19),false);
+            if(r.W<.4||r.H<.4)return [];
+            var confidence=Similarity(glyph,Chinese,r);
+            if(confidence<.55)return [];
+            lines.Add(new TextLine(glyph,confidence>.78?.96:.84,r));
+        }
+        return lines;
+    }
+}

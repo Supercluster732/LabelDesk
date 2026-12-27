@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>TX610 · 畅享 100 Pro Max v4 现场校准</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.65 "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;color:#192f3c;margin:0;background:#f4f6f7}main{max-width:1110px;margin:24px auto 46px;padding:0 22px}
+h1{font-size:26px;line-height:1.3;margin:0}h2{font-size:19px;margin:0 0 5px}p{margin:5px 0 12px}small,.hint{color:#546b75;font-size:13px}header,.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+section{background:white;border-radius:12px;margin:15px 0;border:1px solid #dbe3e6;padding:19px 23px}.pair{display:grid;grid-template-columns:1fr minmax(300px,42%);gap:22px}.fields{display:grid;grid-template-columns:repeat(2,minmax(130px,1fr));gap:12px;margin:16px 0}
+label{display:block;font-size:14px}input,select,button{font:inherit;color:#183c4c;padding:7px 10px;background:white;border-radius:7px;border:1px solid #c8d4d8}input[type=number]{width:100%;font-variant-numeric:tabular-nums}input[type=checkbox]{width:20px;height:20px;accent-color:#00776b;vertical-align:middle}
+button{cursor:pointer;font-weight:500}button.primary{background:#103c48;color:white;border-color:#103c48}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #27b3ae70}
+figure{margin:0;padding:8px 12px 10px;background:#f2f7f7;border-radius:9px;text-align:center;align-self:start}svg{width:100%;max-height:238px}figcaption{font-size:13px;color:#526b78}
+.result{background:#e8f5ef;color:#065f54;border-radius:8px;padding:11px 14px}.wait{background:#edf2f4;color:#435968}.warn{background:#fff2df;color:#854900}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:center;font-size:14px}th,td{padding:7px 10px;border-bottom:1px solid #e5ebed;white-space:nowrap}
+th{font-weight:500;background:#f0f5f6}td:first-child,th:first-child{text-align:left}td input[type=number]{width:96px;text-align:center}.ok{color:#006353}.bad{color:#a3430b}.status{margin:12px 0}
+details{padding-top:12px}summary{cursor:pointer;color:#00655c}header small{letter-spacing:.02em}strong{font-weight:600}#count{font-weight:600;color:#027363}
+@media(max-width:780px){.pair{grid-template-columns:1fr;gap:6px}main{padding:0 10px}h1{font-size:21px}section{padding:15px}td,th{padding:6px}td input[type=number]{width:80px}.fields{gap:8px}table{font-size:13px}}
+@media print{body{background:white;font-size:12px}section{break-inside:avoid}main{margin:0}button{display:none}}
+</style></head><body>
+<main>
+<header><div><h1>畅享 100 Pro Max · 现场校准</h1><small>TX610　/　75 × 50 mm　/　600 dpi　/　精调版 v4</small></div>
+<button class="primary" id="save">导出测量记录 CSV</button></header>
+<section>
+<h2>1　先量校准页</h2>
+<div class="pair"><div>
+<p>在 LabelDesk 的“打印设置”中选实机队列和本款模板，确认间隙和方向，点“打印校准页”。把纸转到能正读尺寸文字的方向，从模切纸边量到十字中心。所有数值均为毫米。</p>
+<div class="fields">
+<label>当前左右偏移<input type="number" id="ox" value="0" min="-20" max="20" step=".01"></label>
+<label>当前上下偏移<input type="number" id="oy" value="0" min="-20" max="20" step=".01"></label>
+<label>十字水平间距<input type="number" id="w" placeholder="标称 50.00" min="1" max="75" step=".01"></label>
+<label>十字垂直间距<input type="number" id="h" placeholder="标称 30.00" min="1" max="50" step=".01"></label>
+<label>左上十字距左边<input type="number" id="x" placeholder="目标 5.00" min="0" max="75" step=".01"></label>
+<label>左上十字距上边<input type="number" id="y" placeholder="目标 5.00" min="0" max="50" step=".01"></label>
+</div><label><input type="checkbox" id="rotate"> LabelDesk 已勾选“标签内容旋转 180°”</label>
+</div><figure>
+<svg viewBox="0 0 370 234" role="img" aria-label="左上十字中心距纸张左上边均为五毫米。四个十字组成五十乘三十毫米的矩形。">
+<rect x="28" y="13" width="300" height="200" rx="10" fill="white" stroke="#9db4b9"/>
+<path stroke="#294552" fill="none" stroke-width="1.65" d="M48 33H248V153H48Z M41 33H55 M48 26V40 M241 33H255 M248 26V40 M41 153H55 M48 146V160 M241 153H255 M248 146V160"/>
+<path fill="none" stroke-dasharray="3 2" stroke="#047c70" d="M48 40V179 M248 160V179 M255 33H282 M255 153H282 M28 33H48V13"/>
+<path fill="none" stroke="#017469" stroke-width="1.4" d="M48 175H248 M53 172L48 175L53 178 M243 172L248 175L243 178 M277 33V153 M274 38L277 33L280 38 M274 148L277 153L280 148"/>
+<circle cx="48" cy="33" r="5" fill="#ef8e3e" stroke="white" stroke-width="1"/>
+<g fill="#025f58" font-size="14" text-anchor="middle"><text x="148" y="194">50 mm</text><text x="299" y="96">30</text><text x="144" y="84">左边距 5 mm</text><text x="144" y="109">上边距 5 mm</text></g>
+<path d="M51 37L86 69" stroke="#ef8e3e" stroke-width="1.2"/>
+</svg>
+<figcaption>仅作量取位置示意。用程序打印校准页，勿打印本网页作量尺。</figcaption></figure></div>
+<div id="answer" class="result wait status" aria-live="polite"></div>
+<p class="hint">建议值会计入当前偏移，需手动填入程序，保存后再试一张。纸宽补偿初值为 2.6 mm。若纸张尺寸异常或逐张漂移，先核对介质、纸缝传感器和驱动，避免靠整体平移补偿。</p>
+</section>
+<section>
+<h2>2　核对一张实际标签</h2>
+<p>以模切纸左上角为原点，向右和向下为正。表中记录墨迹外框左上角。条码只看黑条，不含数字、静区与延长护栏。校正照片每像素约 0.083 mm，电子稿按整数打印点生成。</p>
+<div class="table"><table><thead><tr><th>对象</th><th>原照估算 X / Y</th><th>独立打印 X / Y</th><th>BTW X / Y</th></tr></thead><tbody id="reference"></tbody></table></div>
+<p class="hint">本表适用于 v4 精调模板。先核对一张上的四码、型号、细字、标志、合格日期和各区域位置，再测连打。TEST 样张含占位号码，请勿用于正式贴标。</p>
+</section>
+<section>
+<div class="bar"><h2>3　记录连续十张</h2><span id="count"></span></div>
+<p>每张量左上角 IMEI1 第一根黑条到模切纸左边、上边的距离。分别勾选四个码均能读出且内容正确、细字与标志清晰。按原照位置估算，单轴偏差目标为 ±0.5 mm。此表只判断记录的测点。</p>
+<div class="table"><table><thead><tr><th>张号</th><th>距左边 X</th><th>距上边 Y</th><th>横向差</th><th>纵向差</th><th>四码正确</th><th>细字清晰</th><th>结果</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="result wait status" id="summary" aria-live="polite"></div>
+<small>页面离线运行，未填写的测量值不计作零。记录只在当前页面中保留，请在关闭或刷新前导出 CSV。页面不会连接或更改打印机。</small>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+const ref=/*POSITIONS*/null;
+const fmt=v=>v.toFixed(2), sign=v=>(v>.004?'+':'')+(Math.abs(v)<.005?'0.00':fmt(v));
+const xy=(a,i)=>fmt(a[i])+' / '+fmt(a[i+1]);
+$('reference').innerHTML=ref.map(a=>'<tr><td>'+a[0]+'</td><td>'+xy(a,1)+'</td><td>'+xy(a,3)+'</td><td>'+xy(a,5)+'</td></tr>').join('');
+function read(id){const e=$(id);return !e.value.trim()||!Number.isFinite(e.valueAsNumber)||e.valueAsNumber<+e.min||e.valueAsNumber>+e.max?null:e.valueAsNumber}
+function result(id,text,status=''){$(id).className='result status '+status;$(id).textContent=text}
+function calibrate(){
+ const [ox,oy,w,h,x,y]=['ox','oy','w','h','x','y'].map(read);
+ if([ox,oy,w,h,x,y].includes(null))return result('answer','待输入实测值。请同时核对当前偏移和旋转方向。','wait');
+ const dist='横向长度差 '+sign(w-50)+' mm，纵向长度差 '+sign(h-30)+' mm。';
+ if(Math.abs(w-50)>.5||Math.abs(h-30)>.5)return result('answer',dist+' 校准框尺寸偏差超过 0.5 mm，请先核对纸张和驱动缩放。','warn');
+ const d=$('rotate').checked?-1:1,dx=ox+d*(5-x),dy=oy+d*(5-y);
+ if(Math.max(Math.abs(dx),Math.abs(dy))>20)return result('answer','偏移值超出程序范围，请核对测量原点和单位。','warn');
+ return result('answer',dist+' 建议左右偏移设为 '+sign(dx)+' mm，上下偏移设为 '+sign(dy)+' mm。');
+}
+const ids=Array.from({length:10},(_,j)=>j+1);
+const field=(n,id,title,type='number')=>'<td><input aria-label="第'+n+'张'+title+'" id="'+id+n+'" type="'+type+'"'+(type==='number'?' min="0" max="'+(id==='a'?75:50)+'" step=".01"':'')+'></td>';
+$('rows').innerHTML=ids.map(i=>'<tr><td>'+String(i).padStart(2,'0')+'</td>'+field(i,'a','距左边')+field(i,'b','距上边')+'<td id="dx'+i+'"></td><td id="dy'+i+'"></td>'+field(i,'scan','四码正确','checkbox')+field(i,'text','细字清晰','checkbox')+'<td id="r'+i+'"></td></tr>').join('');
+function measure(){
+ let measured=0,checked=0,worst=0;
+ const rows=ids.map(i=>{
+  const x=read('a'+i),y=read('b'+i),ok=$('scan'+i).checked,clear=$('text'+i).checked;
+  const dx=x===null?null:x-ref[0][1],dy=y===null?null:y-ref[0][2];
+  $('dx'+i).textContent=dx===null?'—':sign(dx);$('dy'+i).textContent=dy===null?'—':sign(dy);
+  let state='待测量';
+  if(dx!==null&&dy!==null){
+   measured++;const max=Math.max(Math.abs(dx),Math.abs(dy));worst=Math.max(worst,max);
+   if(max>.5000001)state='位置超差';else if(!ok||!clear)state='待核对';else{checked++;state='符合'}
+  }
+  const tag=$('r'+i);tag.textContent=state;tag.className=state==='符合'?'ok':state==='位置超差'?'bad':'hint';
+  return [i,x,y,dx===null?'':dx.toFixed(3),dy===null?'':dy.toFixed(3),ok?'是':'未确认',clear?'是':'未确认',state]
+ });
+ $('count').textContent='已测 '+measured+' / 10　·　符合 '+checked+' / 10';
+ let message=measured?'当前测点最大单轴偏差 '+fmt(worst)+' mm。':'尚无实测记录。';
+ if([rows[0][1],rows[0][2],rows[9][1],rows[9][2]].every(v=>v!==null)){
+   message+='第 10 张相对第 1 张横向 '+sign(rows[9][1]-rows[0][1])+' mm，纵向 '+sign(rows[9][2]-rows[0][2])+' mm。';
+ }
+ if(checked===10)message+='十张的所测位置、四码和细字均已核对。';
+ result('summary',message,worst>.5000001?'warn':checked===10?'':'wait');
+ return rows;
+}
+document.addEventListener('input',()=>{calibrate();measure()});calibrate();measure();
+function csv(){
+ const rows=[['畅享 100 Pro Max v4','TX610','毫米'],['当前左右偏移','当前上下偏移','十字水平间距','十字垂直间距','距左边','距上边','旋转180度'],[...['ox','oy','w','h','x','y'].map(read),$('rotate').checked?'是':'否'],[$('answer').textContent],[],['张号','IMEI1距左边','IMEI1距上边','横向差','纵向差','四码正确','细字清晰','测点结果'],...measure(),[$('summary').textContent],[],['对象','照片X','照片Y','点阵X','点阵Y','BTW X','BTW Y'],...ref];
+ return '\uFEFF'+rows.map(row=>row.map(item=>'"'+String(item??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+}
+$('save').onclick=()=>{
+ const url=URL.createObjectURL(new Blob([csv()],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='TX610-v4-现场实测.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+</script></body></html>

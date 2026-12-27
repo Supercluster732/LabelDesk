@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LabelDesk · 手机盒标签操作指南</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.78 "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;max-width:880px;margin:36px auto;padding:0 24px 48px;color:#1b3442}header{border-bottom:2px solid #dfe9e9;padding-bottom:12px}h1{margin:2px 0 8px;font-size:30px}h2{margin:30px 0 6px;color:#005e55;font-size:21px}p,li{margin:6px 0}ol{padding-left:24px}aside{background:#eff7f5;border-left:4px solid #008378;padding:12px 16px;margin:22px 0}a{color:#00695e;text-underline-offset:3px}kbd,code{font:14px/1.6 Consolas,monospace;background:#edf1f4;border-radius:4px;padding:2px 5px}small{color:#506a77}nav{display:flex;flex-wrap:wrap;gap:5px 22px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #dce5e6;text-align:left;vertical-align:top}td:first-child{white-space:nowrap;color:#006054}th{background:#eff5f6}@media(max-width:600px){body{padding:0 14px;font-size:15px}h1{font-size:24px}td:first-child{white-space:normal}}@media print{body{margin:0;font-size:11pt}h2{break-after:avoid}tr{break-inside:avoid}nav{display:none}}
+</style></head><body>
+<header><small>LabelDesk 1.0.3　/　Windows x64　/　TSC TX610</small>
+<h1>手机盒标签操作指南</h1>
+<nav><a href="#check">照片核对</a><a href="#new">新款制模</a><a href="#files">导出与换机</a><a href="#print">实机校准</a></nav></header>
+<aside><strong>空工作台显示 TEST 占位数据。</strong> 内置畅享 100 Pro Max v4 的标签尺寸为 75 × 50 mm。空工作台的日期为 2000.01。导入单机照片后，按照片核对日期、演示标识和四个号码，再确认输出。</aside>
+<p>完整解压后运行 <code>LabelDesk.exe</code>。离线识别、生成 PNG 和驱动打印均可独立使用。制作 BTW 时，另需安装 BarTender 2016 R2 TSC UltraLite 和 TX610 驱动。若系统提示缺少原生运行库，请安装 Microsoft Visual C++ v14 x64 运行库。</p>
+<p>内置标签使用 <strong>HarmonyOS Sans SC Regular 2.400（鸿蒙黑体）</strong>。字体需另行安装，可从<a href="https://developer.huawei.com/images/download/next/HarmonyOS-Sans.zip">华为官方下载包</a>获取。安装后重启 LabelDesk 和 BarTender。若版本不同，请先比对字形、字宽和基线。</p>
+<h2 id="check">逐台核对照片</h2>
+<ol>
+<li>按 <kbd>Ctrl + O</kbd> 多选或拖入照片。一张拍一台，保留完整纸边。点击“对照原图”，确认模板、型号、容量、颜色和日期。</li>
+<li>对照局部图，从上到下检查 IMEI1、S/N 和 IMEI2，再看右上角商品条码。核对码下明文、演示标识和底部标志。槽位以照片中的标头为准。</li>
+<li>点“只看待处理”查看有疑问的记录。按原照更正后点“确认核对”。无法辨认就换图。重复导入时移除多余项，同款商品码可以相同。</li>
+<li>换图、校正四角或更新模板后重新识别并核对。重新识别会替换手工修改。对已提交的记录，先检查队列和实物。</li>
+</ol>
+<h2 id="new">用新款照片制模</h2>
+<p>按 <kbd>Ctrl + N</kbd> 选照片，输入模切标签的实际宽高，单位为毫米，去掉底纸和间隙。同款可沿用校准版式。希望独立识别版面时，取消勾选“同款匹配成功时沿用已校准的版式”。</p>
+<p>先检查四角，再调节照片叠加比例。选中对象可拖动、微调 X 和 Y、修改字号。方向键每次 0.1 mm，配合 Shift 每次 1 mm。字体建议来自本机字体与照片字形的比对，请放大文字核对。条码宽度由编码内容和模块点数决定，可单独调整 Code 128 下方的明文偏移。</p>
+<p>橙色虚线表示待核对对象。逐项检查并留意照片中有没有遗漏的文字或标志。设备号码保留为字段，如 <code>{imei1}</code> 和 <code>{sn}</code>。点“检查版式和条码”再保存版本。草稿可继续编辑，审核后再打印或导出 BTW。</p>
+<h2 id="files">选择导出文件</h2>
+<table><thead><tr><th>用途</th><th>操作与内容</th></tr></thead><tbody>
+<tr><td>单机 PNG</td><td>选中已核对记录，点“导出 PNG”。使用与独立打印相同的 600 dpi 单色点阵。75 × 50 mm 对应 1772 × 1181 点。</td></tr>
+<tr><td>单机 BTW</td><td>选中已核对记录，点“导出 BTW”。保留该台号码、日期及规格，可在 BarTender 内分别编辑条码、文字、边框和图标。</td></tr>
+<tr><td>通用 BTW</td><td>在模板库导出。文件名带 TEST，单机号码和日期为测试占位值。只用于编辑和核对版式。</td></tr>
+<tr><td>跨机模板</td><td>在模板库导出 <code>.tlabel</code>，另一台电脑使用相同程序和字体导入，先用相同的测试内容核对预览。无需携带原照或单机 BTW。</td></tr>
+</tbody></table>
+<p>导出时程序会重新打开 BTW，核对对象与数据源，并从 BarTender 导出图回读条码。条码数据源控制码下数字，IMEI1、S/N、IMEI2 等前缀可单独编辑。图标已经嵌入文档。手工编辑后请在目标驱动下重新预览和扫码。</p>
+<p>照片、单机 PNG、单机 BTW 及 PRN 可能包含设备号码，请单独保管。模板和打印设置在 <code>%LOCALAPPDATA%\LabelDesk</code>。两台电脑各自校准，无需复制 <code>printer.json</code>。</p>
+<h2 id="print">连接 TX610 后校准</h2>
+<ol>
+<li>在打印设置中选择连接实机的队列，核对介质、间隙、进纸方向和驱动属性。<code>FILE:</code> 端口只生成 PRN 文件。默认纸宽补偿为 2.6 mm，左右均分，按现场实测调整。标签本身的宽高保持不变。</li>
+<li>打印校准页，量取十字中心距离。本款校准框标称横向 50 mm、纵向 30 mm。整体偏右 0.3 mm 时，将水平偏移减小 0.3 mm。纵向正值向下。长度或累积走位有差异时先检查介质、传感器及驱动设置。</li>
+<li>按 <kbd>Ctrl + P</kbd> 核对预览、待处理数和勾选数量。先试一张，再连续十张。量取印迹到模切纸边的距离，目标为关键位置误差在 ±0.5 mm 内，并逐张扫码。实际误差以打印件为准。</li>
+</ol>
+</body></html>
