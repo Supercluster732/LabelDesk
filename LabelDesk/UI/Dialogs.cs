@@ -39,35 +39,6 @@ internal static class Ui
         return Math.Round(d,3);
     }
 }
-public sealed class SizeDialog:Window
-{
-    public double LabelW{get;private set;}
-    public double LabelH{get;private set;}
-    public bool UseKnown{get;private set;}
-    public SizeDialog(double w,double h)
-    {
-        Title="照片制模";WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        SizeToContent=SizeToContent.Height;ResizeMode=ResizeMode.NoResize;Width=450;Background=Brushes.White;
-        StackPanel box=new(){Margin=new(24)};
-        box.Children.Add(Ui.Text("设置标签实际尺寸","H"));
-        var tip=Ui.Text("量取单张标签纸边的宽和高，不含底纸和标签间隙。","MutedText");
-        tip.Margin=new(0,9,0,20);box.Children.Add(tip);
-        TextBox inputW=new(){Width=90,Text=w.ToString("0.##")},inputH=new(){Width=90,Text=h.ToString("0.##")};
-        box.Children.Add(Ui.Row(Ui.Text("宽 mm"),inputW,Ui.Text("  ×  "),Ui.Text("高 mm"),inputH));
-        var reuse=new CheckBox{Content="同款匹配成功时沿用已校准的版式",IsChecked=true,Margin=new(0,20,0,22)};
-        box.Children.Add(reuse);
-        var ok=Ui.Button("识别并制模",(_,_)=>{
-            try{
-                LabelW=Ui.Number(inputW.Text,"宽度",10,106);LabelH=Ui.Number(inputH.Text,"高度",8,300);
-                UseKnown=reuse.IsChecked==true;DialogResult=true;
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"尺寸");}
-        },"Primary");
-        ok.IsDefault=true;
-        var footer=Ui.Row(Ui.Button("取消",(_,_)=>DialogResult=false),ok);
-        footer.HorizontalAlignment=HorizontalAlignment.Right;
-        box.Children.Add(footer);Content=box;
-    }
-}
 public sealed class CornerDialog:Window
 {
     public double[] Points{get;private set;}
@@ -77,11 +48,11 @@ public sealed class CornerDialog:Window
     BitmapSource source=null!;
     readonly Canvas overlay=new(){ClipToBounds=true,Background=new SolidColorBrush(Color.FromRgb(28,45,57))};
     readonly Image loupe=new(){Width=148,Height=148,Stretch=Stretch.Fill};
-    readonly TextBlock hint=Ui.Text("拖动四个圆点，对齐标签外缘延长线的交点。");
+    readonly TextBlock hint=Ui.Text("拖动圆点到贴纸四角。遇到圆角，对齐两条直边延长线的交点。");
     Rect photo;int current=-1;
-    public CornerDialog(Scan s)
+    public CornerDialog(Scan s,string context="保留模板，按校正后的纸边重新识别")
     {
-        Title="校正标签四角";Width=Math.Min(1080,SystemParameters.WorkArea.Width*.92);Height=Math.Min(820,SystemParameters.WorkArea.Height*.92);
+        Title="校正标签四角  ·  "+context;Width=Math.Min(1080,SystemParameters.WorkArea.Width*.92);Height=Math.Min(820,SystemParameters.WorkArea.Height*.92);
         MinWidth=780;MinHeight=540;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Points=s.Corners.ToArray();Turns=s.Turns;path=s.File;width=s.Width;height=s.Height;
         var box=new DockPanel{Margin=new(16)};var sidebar=new StackPanel{Width=172,Margin=new(16,0,0,0)};
@@ -91,13 +62,16 @@ public sealed class CornerDialog:Window
         glass.Children.Add(loupe);glass.Children.Add(new Rectangle{Width=1,Fill=Brushes.OrangeRed});
         glass.Children.Add(new Rectangle{Height=1,Fill=Brushes.OrangeRed});
         sidebar.Children.Add(glass);sidebar.Children.Add(hint);hint.LineHeight=21;
-        var tip=Ui.Text("选择角点后可用方向键逐像素移动。纸面应正向朝上。","MutedText");
+        var tip=Ui.Text("请避开包装盒外沿。用方向键逐像素微调。","MutedText");
         tip.Margin=new(0,12,0,14);sidebar.Children.Add(tip);
         foreach(var b in new[]{Ui.Button("顺时针旋转 90°",(_,_)=>Rotate()),Ui.Button("选择整张照片",(_,_)=>{Points=Geometry.Full;Draw();}),
                     Ui.Button("重新定位",(_,_)=>Auto())}){b.Margin=new(0,3,0,4);sidebar.Children.Add(b);}
-        var action=Ui.Row(Ui.Button("取消",(_,_)=>DialogResult=false),Ui.Button("应用并重新识别",(_,_)=>DialogResult=true,"Primary"));
+        var action=Ui.Row(Ui.Button("取消",(_,_)=>DialogResult=false),Ui.Button("应用校正",(_,_)=>DialogResult=true,"Primary"));
         action.HorizontalAlignment=HorizontalAlignment.Right;action.Margin=new(0,14,0,0);
-        box.Dock(action,Dock.Bottom);box.Dock(sidebar,Dock.Right);box.Children.Add(overlay);Content=box;
+        box.Dock(action,Dock.Bottom);
+        box.Dock(new ScrollViewer{Content=sidebar,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Width=211},Dock.Right);
+        var note=Ui.Text(context,"MutedText");note.Margin=new(0,0,0,10);box.Dock(note,Dock.Top);
+        box.Children.Add(overlay);Content=box;
         Load();
         overlay.SizeChanged+=(_,_)=>Draw();
         overlay.MouseLeftButtonDown+=(_,ev)=>{
@@ -117,7 +91,7 @@ public sealed class CornerDialog:Window
     void Auto()
     {
         using var m=Geometry.Load(path,Turns);using var g=m.CvtColor(OpenCvSharp.ColorConversionCodes.BGR2GRAY);
-        Points=Geometry.Find(g,Codecs.Locate(g),width/height,out bool ok);hint.Text=ok?"已自动定位，请检查四角。":"边界不清晰，请手动调整。";Draw();
+        Points=Geometry.Find(g,Codecs.Locate(g),width/height,out bool ok,width);hint.Text=ok?"已自动定位，请检查四角。":"边界不清晰，请手动调整。";Draw();
     }
     void Load()
     {

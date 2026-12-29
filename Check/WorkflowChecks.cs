@@ -76,6 +76,8 @@ internal static class WorkflowChecks
         Test("explicit slot 2",Analyzer.Key("IMEI2:"+valid["imei2"])=="imei2");
         Test("bare IMEI leading 2 is ambiguous",Analyzer.Key("IMEI:200000000000001") is not ("imei1" or "imei2"));
         Test("generic number with no label not assigned",Analyzer.Key(valid["imei2"])==null);
+        Test("license lookup domain keeps its subdomain",PhotoText.Format("进网许可标志查验网址:abc.mit.gov.cn")=="进网许可标志查验网址:abc.miit.gov.cn");
+        Test("unrelated addresses not rewritten",PhotoText.Format("支持:abc.mit.gov.cn")=="支持:abc.mit.gov.cn");
         foreach(var icon in t.Elements.Where(e=>e.Kind==Kind.Image))
         {
             using var bmp=SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(icon.Mask!));

@@ -18,9 +18,17 @@ class Verify
         if(args.FirstOrDefault()=="bt-edit")return BtwChecks.Edit(args[1]);
         if(args.FirstOrDefault()=="bt-second")return BtwChecks.Second();
         if(args.FirstOrDefault()=="workflow")return WorkflowChecks.Run();
+        if(args.FirstOrDefault()=="captions")return CaptionChecks.Run();
+        if(args.FirstOrDefault()=="new-layouts")return NewLayouts.Run(args.Skip(1).ToArray());
+        if(args.FirstOrDefault()=="modules")return ModuleChecks.Run();
+        if(args.FirstOrDefault()=="photo-reuse")return PhotoSet.Reuse(args.Skip(1).ToArray());
+        if(args.FirstOrDefault()=="boundaries")return BoundaryChecks.Run(args[1]);
+        if(args.FirstOrDefault()=="photo-set")return PhotoSet.Run(args.Skip(1).ToArray());
+        if(args.FirstOrDefault()=="captions-photo")return CaptionChecks.Photo(args.Length>1?args[1]:Photo(),args.Length==1);
         if(args.FirstOrDefault()=="type-study")return TypeStudy.Run(args.Contains("parts"));
         if(args.FirstOrDefault()=="compare")return Comparison.Run();
         if(args.FirstOrDefault()=="driver-proof")return DriverProof.Run();
+        if(args.FirstOrDefault()=="delivery-png")return DeliveryCheck.Run(Photo(),pngOnly:true);
         if(args.FirstOrDefault()=="delivery")return DeliveryCheck.Run(Photo());
         if(args.FirstOrDefault()=="letters")return LetterProof.Run();
         if(args.FirstOrDefault() is "draft" or "draft16")
@@ -158,7 +166,7 @@ class Verify
             }
             return failures;
         }
-        if(args.Contains("gui"))return Gui.Run(Photo());
+        if(args.Contains("gui"))return Gui.Run(Photo(),args.Length>1?args[1]:null);
         if(args.Contains("variants"))return VisionChecks.Run(Photo());
         if(args.Contains("print"))
         {

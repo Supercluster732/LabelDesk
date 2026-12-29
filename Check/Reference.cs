@@ -9,7 +9,7 @@ static class Reference
     // use the unit numbers from the measurement session as template defaults.
     public static Layout Make(Mat image)
     {
-        var t=new Layout{Id="29ab41bad47349279106d37fc9150522",Title="华为畅享 100 Pro Max",Revision=4,Approved=true,SnLength=16,
+        var t=new Layout{Id="29ab41bad47349279106d37fc9150522",Title="华为畅享 100 Pro Max",Revision=5,Approved=true,SnLength=16,
             Match=new(){["name"]="华为畅享 100 Pro Max",["model"]="YEW-AL80",["capacity"]="256GB",["color"]="雪域白",["network"]="全网通版",
                 ["cmiit"]="26C44HW2T206",["standard"]="Q/DKBA 2529-2026"}};
         var sample=t.Sample();sample["date"]="2026.09";
@@ -17,7 +17,7 @@ static class Reference
         const string face="HarmonyOS Sans SC";
         void Bar(string label,string key,double y,double w,double captionX,double captionY,double nativeX,double nativeY,double x=2.20)=>
             es.Add(new(){Name=label,Kind=Kind.Code128,Content="{"+key+"}",Prefix=label+":",CaptionX=captionX,CaptionY=captionY,
-                NativeFit=new(nativeX,nativeY,.010),X=x,Y=y,W=w,H=4.94,TextMm=1.754,Font=face});
+                RasterCaptionInsetMm=.167,NativeFit=new(nativeX,nativeY,.010),X=x,Y=y,W=w,H=4.94,TextMm=1.754,Font=face});
         // The first three numbers are the independent renderer's x, y and em.
         // The second set records the fitted BarTender text origin and size in
         // twentieths of a point. Retain *relative* nudges so dragging still works.

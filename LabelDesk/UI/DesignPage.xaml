@@ -3,11 +3,12 @@
   <Grid.RowDefinitions><RowDefinition Height="76"/><RowDefinition/></Grid.RowDefinitions>
   <DockPanel>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-    <Button Content="新照片制模" Click="NewClick" Margin="0,0,8,0"/>
+    <Button Content="新建模板" Click="NewClick" Margin="0,0,8,0"/>
     <Button Content="另存副本" Click="CopyClick" Margin="0,0,8,0"/>
-    <Button Style="{StaticResource Primary}" Click="SaveClick" ToolTip="Ctrl + S"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Text="保存版本"/></StackPanel></Button>
+    <Button x:Name="ExportPngButton" Style="{StaticResource Primary}" Content="导出 PNG" Click="ExportPng" Margin="0,0,8,0" ToolTip="直接导出当前标签的 600 dpi PNG，原图和标记不会出现在成图中。"/>
+    <Button Click="SaveClick" ToolTip="Ctrl + S"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Text="保存模板"/></StackPanel></Button>
    </StackPanel>
-   <TextBlock Text="模板设计" FontWeight="SemiBold" FontSize="23" Margin="0,0,20,0"/>
+   <TextBlock x:Name="EditorTitle" Text="编辑模板" FontWeight="SemiBold" FontSize="23" Margin="0,0,20,0"/>
    <TextBlock x:Name="Caption" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" Style="{StaticResource MutedText}"/>
   </DockPanel>
   <Grid Grid.Row="1">
@@ -24,7 +25,7 @@
        <Button Content="图标库 ▾" Click="ShowIcons" Style="{StaticResource Small}" Margin="3,2"/>
        <Button Content="图形 ▾" Click="ShowShapes" Style="{StaticResource Small}" Margin="3,2"/>
        <Button x:Name="CropIcon" Content="框选图标" Click="CaptureMask" Style="{StaticResource Small}" Margin="3,2" ToolTip="从原图框选并提取透明图标"/>
-       <Button x:Name="Correct" Content="校正四角" Click="Rectify" Style="{StaticResource Flat}" Margin="3,2"/>
+       <Button x:Name="Correct" Content="校正参考图" ToolTip="保留模板和已编辑对象，只校正参考照片并复读字段" Click="Rectify" Style="{StaticResource Flat}" Margin="3,2"/>
      </WrapPanel>
      <local:Stage x:Name="Board" Edit="True" ShowReview="True" Grid.Row="1" RenderOptions.BitmapScalingMode="Fant"/>
      <DockPanel Grid.Row="2" Margin="12,0">

@@ -27,7 +27,27 @@ public static class Masks
                 if(value>best){best=value;found=new Rect(point.X,point.Y,W,H);}
                 if(best>.93)break;
             }
-            if(best<.65)continue;
+            // The same symbol is often printed with independent X/Y scales.
+            // Refine on the local silhouette so a connected scratch or
+            // annotation cannot enlarge the captured icon.
+            if(best is >.35 and <.92)
+            {
+                var area0=Geometry.Clip(new Rect(found.X-found.Width/2,found.Y-found.Height/2,found.Width*2,found.Height*2),binary);
+                using var local=new Mat(binary,area0);
+                var start=found;
+                using var scores=new Mat();
+                for(int i=-3;i<=3;i++)
+                for(int j=-3;j<=3;j++)
+                {
+                    int W=(int)Math.Round(start.Width*(1+.035*i)),H=(int)Math.Round(start.Height*(1+.035*j));
+                    if(W>local.Width||H>local.Height)continue;
+                    using var model=alpha.Resize(new Size(W,H),0,0,InterpolationFlags.Area);
+                    Cv2.MatchTemplate(local,model,scores,TemplateMatchModes.CCoeffNormed);
+                    Cv2.MinMaxLoc(scores,out _,out double score,out _,out Point point);
+                    if(score>best){best=score;found=new Rect(point.X+area0.X,point.Y+area0.Y,W,H);}
+                }
+            }
+            if(best<.61)continue;
             double fw=found.Width*width/binary.Width,fh=found.Height*height/binary.Height;
             var area=Geometry.Clip(new Rect(found.X-2,found.Y-2,found.Width+4,found.Height+4),binary);
             yield return new Element{Kind=Kind.Image,Name=name,Vector=vector,NeedsReview=best<.81,

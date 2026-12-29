@@ -7,19 +7,23 @@ public sealed class Analyzer : IDisposable
     private readonly Lazy<Ocr> engine=new(()=>new Ocr());
     public void Dispose(){if(engine.IsValueCreated)engine.Value.Dispose();}
     static readonly Regex sn=new(@"^(?:S[/\\]?[NＮ]|序列号|SN号|SerialNo\.?)[:.：-]*(.+)$",RegexOptions.IgnoreCase);
-    static readonly Regex imei=new(@"^(?:[I1!l|]ME[I1!L|]|IME|移动设备识别码)([12]?)[.:：#-]*([A-Z\d]{12,17})$",RegexOptions.IgnoreCase);
+    static readonly Regex imei=new(@"^(?:[I1!l|]ME[I1!L|/]|IME|ME[I1L](?=[12][.:：#-])|移动设备识别码)([12]?)[.:：#-]*([A-Z\d]{12,17})$",RegexOptions.IgnoreCase);
     static readonly Regex capacity=new(@"^(?:(?:内存|容量|存储|存储容量|ROM|版本)[:：]?)?((?:[0-9]+(?:GB|G|TB|T)?\+)?[0-9]+(?:GB|G|TB|T))$",RegexOptions.IgnoreCase);
     static readonly Regex modelPattern=new(@"^(?:型号|产品型号|机型|Model(?:No\.?)?)[:：]?(.+)$",RegexOptions.IgnoreCase);
     static readonly Regex product=new(@"^(?:华为|荣耀|HUAWEI|HONOR|小米|红米|Redmi|Xiaomi|OPPO|vivo|realme|魅族|iPhone|iPad|Apple|三星|Galaxy|一加|中兴|努比亚|真我|IQOO|畅享|nova|麦芒|摩托罗拉|moto|联想|产品名称|产品名|品名|名称)",RegexOptions.IgnoreCase);
 
     public Scan Read(string file,IReadOnlyList<Layout> library,Layout? forced=null,double width=0,double height=0,
         double[]? corners=null,int turns=0,CancellationToken token=default)
+        =>ReadCore(file,library,forced,width,height,corners,turns,token,corners==null&&turns==0);
+
+    Scan ReadCore(string file,IReadOnlyList<Layout> library,Layout? forced,double width,double height,
+        double[]? corners,int turns,CancellationToken token,bool orient)
     {
-        var s=new Scan{File=file,Turns=turns};
+        var s=new Scan{File=file,Turns=turns,ManualCorners=corners!=null};
         using var photo=Geometry.Load(file,turns);
         using var gray=photo.CvtColor(ColorConversionCodes.BGR2GRAY);
         List<ReadCode> raw=Codecs.Locate(gray);
-        if(corners==null&&turns==0)
+        if(orient)
         {
             if(raw.Count<2)
             {
@@ -37,21 +41,24 @@ public sealed class Analyzer : IDisposable
         }
         token.ThrowIfCancellationRequested();
         var candidate=forced??library.FirstOrDefault(t=>raw.Any(b=>b.Type=="EAN13"&&t.Match.GetValueOrDefault("ean")==b.Text))
-                              ??library.FirstOrDefault(t=>t.Elements.Count(p=>p.Barcode)==raw.Count)??library.FirstOrDefault();
+                              ??library.FirstOrDefault(t=>t.Approved&&t.Elements.Count(p=>p.Barcode)==raw.Count&&
+                                  library.Where(u=>u.Approved&&u.Elements.Count(p=>p.Barcode)==raw.Count)
+                                      .Select(u=>(u.Width,u.Height)).Distinct().Count()==1);
         s.Width=width>0?width:candidate?.Width??75;
         s.Height=height>0?height:candidate?.Height??50;
         if(s.Width is <10 or >106 || s.Height is <8 or >300) throw new InvalidDataException("不支持的标签宽高");
         if(corners==null)
         {
-            corners=Geometry.Find(gray,raw,s.Width/s.Height,out var fit);
+            corners=Geometry.Find(gray,raw,s.Width/s.Height,out var fit,s.Width);
             s.BorderFound=fit || Math.Abs((double)gray.Width/gray.Height-s.Width/s.Height)<.035&&corners.SequenceEqual(Geometry.Full);
         }
         else s.BorderFound=true;
         s.Corners=corners;
-        using var rectified=Geometry.Rectify(photo,corners,s.Width,s.Height);
+        using var aligned=Geometry.Rectify(photo,corners,s.Width,s.Height);
+        using var rectified=PhotoContrast.Positive(aligned,s);
         using var bw=rectified.CvtColor(ColorConversionCodes.BGR2GRAY);
-        s.Aligned=Geometry.Jpg(rectified,98);
-        using(var thumb=rectified.Resize(new Size(154,Math.Max(20,(int)(154*s.Height/s.Width))),0,0,InterpolationFlags.Area))
+        s.Aligned=Geometry.Jpg(aligned,98);
+        using(var thumb=aligned.Resize(new Size(154,Math.Max(20,(int)(154*s.Height/s.Width))),0,0,InterpolationFlags.Area))
             s.Thumbnail=Geometry.Jpg(thumb);
         var codes=Codecs.Locate(bw);
         codes.AddRange(Codecs.LocateQr(bw));
@@ -69,11 +76,24 @@ public sealed class Analyzer : IDisposable
             if(!s.Codes.Any(x=>x.Text==b.Text && Math.Abs(x.Region.CY-region.CY)<r.H*.06+1))s.Codes.Add(b with {Region=region});
         }
         token.ThrowIfCancellationRequested();
-        s.Lines=engine.Value.Read(rectified,s.Width,s.Height,token);
+        s.Lines=engine.Value.Read(aligned,s.Width,s.Height,token);
+        // Above-bar and side captions invalidate an orientation guess based on
+        // ink density. Use readable field titles and bar data to resolve it.
+        static double Evidence(Scan p)=>p.Lines.Where(l=>l.Score>.8).Sum(l=>
+            p.Codes.Any(c=>Fields.Normal(l.Text).EndsWith(c.Text,StringComparison.Ordinal))?4:Key(l.Text)!=null?2:.25);
+        if(orient&&Evidence(s)<2&&s.Codes.Count>0)
+        {
+            var other=ReadCore(file,library,forced,width,height,null,(s.Turns+2)%4,token,false);
+            if(Evidence(other)>Evidence(s)+1)return other;
+        }
+        PhotoText.Refine(s);
+        PhotoCodes.Reconcile(s,bw,aligned);
         Parse(s);
         var matched=forced??Match(s,library);
         if(matched!=null && forced==null && width==0 && (matched.Width!=s.Width||matched.Height!=s.Height))
-            return Read(file,library,matched,matched.Width,matched.Height,null,0,token);
+            return Read(file,library,matched,matched.Width,matched.Height,s.ManualCorners?corners:null,s.ManualCorners?s.Turns:0,token);
+        if(forced!=null&&!Compatible(s,forced))
+            s.Notes.Add("照片与所选模板的版式有差异，已保留模板。请对照原图核对条码和文字");
         if(matched!=null)Bind(s,matched,rectified,bw);
         else s.Uncertain=true;
         if(!s.BorderFound)s.Notes.Add("纸边未可靠定位，请核对四角和内容");
@@ -107,8 +127,10 @@ public sealed class Analyzer : IDisposable
             return "imei"+slot;
         }
         if(sn.IsMatch(text))return "sn";
-        if(text.StartsWith("MEID"))return "meid";
-        if(capacity.IsMatch(text))return "capacity";
+        if(Regex.IsMatch(text,@"^ME[I1L]D[A-F0-9]{14}$"))return "meid";
+        if(Regex.IsMatch(text,@"^E[I1L]D[0-9]{26,34}$"))return "eid";
+        if(text.StartsWith("处理器")&&text.Length>3)return "processor";
+        if(text.StartsWith("机身内存")||capacity.IsMatch(text))return "capacity";
         if(modelPattern.IsMatch(text))return "model";
         if(Regex.IsMatch(text,"^(?:机身)?(?:颜色|色彩|COLOR|COLOUR)"))return "color";
         if(Regex.IsMatch(text,@"^(?:生产日期|合格日期|日期|制造日期|出厂日期)?20[0-9]{2}[./-][0-9]{2}(?:[./-][0-9]{2})?$"))return "date";
@@ -124,10 +146,11 @@ public sealed class Analyzer : IDisposable
         string text=Fields.Normal(line);
         return key switch
         {
-            "imei1" or "imei2"=>imei.Match(text).Groups[2].Value,
+            "imei1" or "imei2"=>imei.Match(Regex.Replace(line.Normalize(NormalizationForm.FormKC),@"\s","")).Groups[2].Value.ToUpperInvariant(),
             "sn"=>sn.Match(text).Groups[1].Value,
             "meid"=>text[4..],
-            "capacity"=>capacity.Match(text).Groups[1].Value,
+            "eid" or "processor"=>text[3..],
+            "capacity"=>text.StartsWith("机身内存")?text[4..]:capacity.Match(text).Groups[1].Value,
             "color"=>Regex.Replace(text,"^(?:机身)?(?:颜色|色彩|COLOR|COLOUR)",""),
             "model"=>modelPattern.Match(text).Groups[1].Value,
             "date"=>Regex.Replace(text,"^[^0-9]+",""),
@@ -151,7 +174,7 @@ public sealed class Analyzer : IDisposable
             }
             s.Values[key]=value;
             s.Regions[key]=line.Region;
-            if(line.Score<.90)s.Alerts[key]=Fields.Label(key)+" 文字识别可信度较低";
+            if(line.Review||line.Score<.90)s.Alerts[key]=Fields.Label(key)+" 文字识别可信度较低";
         }
         foreach(var b in s.Codes)
         {
@@ -165,6 +188,7 @@ public sealed class Analyzer : IDisposable
         bool had=s.Values.TryGetValue(key,out var printed);
         if(had&&printed!=b.Text)
             s.Alerts[key]=Fields.Label(key)+" 条码和明文不一致，请对照原图";
+        if(b.PatternOnly)s.Alerts[key]=Fields.Label(key)+" 明文与条纹相符，但未能独立解码，请核对";
         s.Values[key]=b.Text;
         if(!s.Regions.ContainsKey(key)||key=="ean")s.Regions[key]=b.Region;
     }
@@ -173,18 +197,69 @@ public sealed class Analyzer : IDisposable
         if(b.Type=="EAN13")return "ean";
         if(b.Type=="QR")return null;
         var r=b.Region;
+        var exact=s.Lines.Where(l=>l.Score>.75&&Fields.Normal(l.Text).EndsWith(b.Text,StringComparison.Ordinal)&&
+            (Key(l.Text) is "imei1" or "imei2" or "sn" or "meid" or "eid")&&
+            l.Region.CY>r.Y-4&&l.Region.CY<r.Y+r.H+4&&
+            l.Region.X<r.X+r.W+9&&l.Region.X+l.Region.W>r.X-9).ToList();
+        if(exact.Count==1)return Key(exact[0].Text);
         var below=s.Lines.Where(l=>l.Region.CY>r.Y+r.H-.5&&l.Region.CY<r.Y+r.H+Math.Max(3,r.H*.55)
             &&l.Region.CX>=r.X-.6&&l.Region.CX<=r.X+r.W+.6).OrderBy(l=>l.Region.CY).ToList();
         foreach(var l in below)
         {
             string? k=Key(l.Text);
-            if(k is "imei1" or "imei2" or "sn" or "meid")return k;
+            if(k is "imei1" or "imei2" or "sn" or "meid" or "eid"){
+                if(s.Codes.Any(c=>c!=b&&Fields.Normal(l.Text).EndsWith(c.Text,StringComparison.Ordinal)))continue;
+                return k;
+            }
         }
-        return s.Values.Where(p=>p.Key is "imei1" or "imei2" or "sn" or "meid").FirstOrDefault(p=>p.Value==b.Text).Key;
+        return s.Values.Where(p=>p.Key is "imei1" or "imei2" or "sn" or "meid" or "eid").FirstOrDefault(p=>p.Value==b.Text).Key;
+    }
+    internal static Mark? PanelFor(Scan scan,ReadCode code)
+    {
+        var r=code.Region;
+        return !scan.DarkBackground?null:scan.Panels.FirstOrDefault(p=>p.W>r.W*.7&&
+            r.CX>=p.X&&r.CX<=p.X+p.W&&r.CY>=p.Y&&r.CY<=p.Y+p.H);
+    }
+
+    // A product number identifies a product, not a print layout. Positions
+    // and field identities must agree before reusing a calibrated template.
+    internal static bool Compatible(Scan s,Layout t)
+    {
+        if(t.DarkBackground!=s.DarkBackground||s.Width<=0||s.Height<=0)return false;
+        var queue=t.Elements.Where(p=>p.Barcode).ToList();
+        if(queue.Count!=s.Codes.Count)return false;
+        foreach(var code in s.Codes)
+        {
+            var r=code.Region;
+            string? slot=Slot(s,code);
+            double cx=r.CX*t.Width/s.Width,cy=r.CY*t.Height/s.Height;
+            var item=queue.Where(p=>p.Kind==KindOf(code)&&
+                Math.Abs(p.X+p.W/2-cx)<Math.Max(1.6,p.W*.12)&&
+                Math.Abs(p.Y+p.H/2-cy)<Math.Max(1.3,p.H*.42)&&
+                Math.Abs(p.W-r.W*t.Width/s.Width)<Math.Max(2,p.W*.22)&&
+                (slot==null||p.Keys().Contains(slot)))
+                .MinBy(p=>Math.Abs(p.Y+p.H/2-cy)+Math.Abs(p.X+p.W/2-cx));
+            if(item==null)return false;
+            // Dark sheets can independently reverse a single symbol while
+            // keeping precisely the same sizes, positions and item number.
+            if(s.DarkBackground&&(item.Panel!=null)!=(PanelFor(s,code)!=null))return false;
+            if(item.Kind==Kind.Code128&&slot!=null)
+            {
+                var line=s.Lines.FirstOrDefault(a=>Key(a.Text)==slot);
+                if(line!=null)
+                {
+                    bool below=line.Region.CY>=r.Y+r.H-.18&&line.Region.CY<=r.Y+r.H+3.2&&line.Region.X<=r.X+r.W;
+                    if(below!=item.Caption&&!t.Elements.Any(p=>p.Kind==Kind.Text&&p.Keys().Contains(slot)&&
+                        Math.Abs(p.Y+p.H/2-line.Region.CY*t.Height/s.Height)<1.4))return false;
+                }
+            }
+            queue.Remove(item);
+        }
+        return true;
     }
     static Layout? Match(Scan s,IReadOnlyList<Layout> templates)
     {
-        var scored=templates.Where(t=>t.Approved).Select(t=>
+        var scored=templates.Where(t=>t.Approved&&Compatible(s,t)).Select(t=>
         {
             int score=0;
             foreach(var k in t.Match.Keys)
@@ -228,7 +303,7 @@ public sealed class Analyzer : IDisposable
                 continue;
             }
             if(slot==null&&key is "imei1" or "imei2")s.Alerts[key]=e.Name+" 槽位依据位置推定，需核对";
-            if(slot==null&&e.Caption&&key is "sn" or "meid")s.Alerts[key]=e.Name+" 未能同时读出条码和明文，请核对";
+            if(slot==null&&e.Caption&&key is "sn" or "meid" or "eid")s.Alerts[key]=e.Name+" 未能同时读出条码和明文，请核对";
             AcceptCode(s,b,key);
         }
         if(s.Codes.Any(c=>!used.Any(b=>b.Text==c.Text)))s.Notes.Add("照片中存在模板外的条码");

@@ -29,11 +29,19 @@ public partial class WorkPage : UserControl
         ZoomLabel.Content=Board.ZoomTitle();
         RenderOptions.SetBitmapScalingMode(Board,ZoomLabel.Content.ToString()=="100%"?BitmapScalingMode.NearestNeighbor:BitmapScalingMode.Fant);
     }
+    // The import choice is independent of the selected row in the queue.
+    Layout? ImportTemplate=>ImportPicker.SelectedItem as Layout;
     internal void Use(Layout t)
     {
-        Active=t;
-        if(Current!=null&&Current.MatchedId!=t.Id) _=Switch(t);
-        else Refresh();
+        ImportPicker.SelectedItem=t;
+        desk.Tell($"新导入的照片将使用 {t.Display}，队列中的记录保留原模板。");
+    }
+    void ImportTemplateChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(refreshing)return;
+        if(Current==null){Active=ImportTemplate??desk.Default;Show();}
+        desk.Tell(ImportTemplate==null?"每张新照片只在已有模板中匹配，未匹配时可手选。":
+            $"之后导入的照片将使用 {ImportTemplate.Display}，不改变队列中的记录。");
     }
     public void Refresh()
     {
@@ -46,7 +54,10 @@ public partial class WorkPage : UserControl
         foreach(var row in desk.Rows)row.Check(desk.Library.Find(row.MatchedId));
         Scan.CheckDuplicates(desk.Rows,s=>desk.Library.Find(s.MatchedId));
         refreshing=true;
-        TemplatePicker.SelectedItem=Current is {MatchedId:null}?null:Active;
+        var selected=desk.Library.Find(ImportTemplate?.Id);
+        ImportPicker.ItemsSource=new object[]{"自动匹配已有模板"}.Concat(desk.Library.Templates).ToList();
+        ImportPicker.SelectedItem=selected??ImportPicker.Items[0];
+        if(Current==null)Active=selected??desk.Default;
         refreshing=false;
         RefreshList();
         Show();
@@ -66,7 +77,7 @@ public partial class WorkPage : UserControl
     void UpdateCounts()
     {
         int ready=desk.Rows.Count(r=>r.Ready),waiting=desk.Rows.Count(r=>!r.Ready&&!r.Printed);
-        Tally.Text=$"{desk.Rows.Count} 台    ·    {ready} 可打印    ·    {waiting} 待处理"+(desk.Rows.Any(r=>r.Printed)?$"    ·    {desk.Rows.Count(r=>r.Printed)} 已提交":"");
+        Tally.Text=$"{desk.Rows.Count} 台    ·    {ready} 可导出    ·    {waiting} 待处理"+(desk.Rows.Any(r=>r.Printed)?$"    ·    {desk.Rows.Count(r=>r.Printed)} 已提交":"");
         EmptyList.Visibility=desk.Rows.Count==0?Visibility.Visible:Visibility.Collapsed;
         Batch.IsEnabled=ready>0;Batch.Content=$"批量打印  ({ready})";
         Problems.Content=issuesOnly?"全部记录":"只看待处理";
@@ -79,17 +90,27 @@ public partial class WorkPage : UserControl
         debounce.Stop();
         var row=Current;
         Active=desk.Library.Find(row?.MatchedId)??Active;
-        refreshing=true;TemplatePicker.SelectedItem=row is {MatchedId:null}?null:Active;refreshing=false;
+        if(row==null)Active=ImportTemplate??desk.Default;
+        refreshing=true;TemplatePicker.SelectedItem=desk.Library.Find(row?.MatchedId);refreshing=false;
+        EmptyPreview.Visibility=row==null&&ImportTemplate==null?Visibility.Visible:Visibility.Collapsed;
+        RowTools.Visibility=row==null?Visibility.Collapsed:Visibility.Visible;
+        Missing.Visibility=row is {MatchedId:null}?Visibility.Visible:Visibility.Collapsed;
+        PreviewTitle.Visibility=row==null?Visibility.Visible:Visibility.Collapsed;
+        PreviewTitle.Text=ImportTemplate==null?"照片预览":"模板预览  ·  "+Active.Display;
+        Intro.Visibility=row==null?Visibility.Visible:Visibility.Collapsed;
+        FieldScroll.Visibility=row==null?Visibility.Collapsed:Visibility.Visible;
+        CropButton.IsEnabled=row?.Corners.Length==8;
+        ConfirmButton.IsEnabled=row?.MatchedId!=null&&!row.Printed&&row.Aligned.Length>0&&Active.Approved;
         if(row!=last || Board.Layout!=Active) {Board.Fit();FieldScroll.ScrollToTop();}
         last=row;
-        Board.Layout=Active;
+        Board.Layout=row is {MatchedId:null,Width:>0,Height:>0}?new Layout{Width=row.Width,Height=row.Height}:Active;
         Board.Photo=row?.Aligned.Length>0?DeskWindow.Photo(row.Aligned):null;
         Board.PhotoOnly=row is {MatchedId:null};
         Compare.IsEnabled=Board.Photo!=null&&row?.MatchedId!=null;Compare.Content="对照原图";
-        DemoTag.Visibility=row==null?Visibility.Visible:Visibility.Collapsed;
+        DemoTag.Visibility=row==null&&ImportTemplate!=null?Visibility.Visible:Visibility.Collapsed;
         FixRow.Visibility=row==null?Visibility.Collapsed:Visibility.Visible;
         CropCard.Visibility=Visibility.Collapsed;
-        HeaderNote.Text=row==null?"手机包装盒":Truncate(row.DisplayName,28);
+        HeaderNote.Text=row==null?"选择已有模板，导入照片后核对并导出 PNG。":Truncate(row.DisplayName,38);
         HeaderNote.ToolTip=row?.DisplayName;
         Populate();
         Evaluate();
@@ -99,13 +120,14 @@ public partial class WorkPage : UserControl
     void Populate()
     {
         var s=Current;
-        var values=s?.Values??Active.Sample();
         FieldsPanel.Children.Clear();
+        if(s==null)return;
+        var values=s.Values;
         bool spec=false;
         var keys=s is {MatchedId:null}?values.Keys.OrderBy(Fields.Order).ToArray():Active.Keys();
         foreach(string key in keys)
         {
-            bool general=key is not ("imei1" or "sn" or "imei2" or "meid" or "ean");
+            bool general=key is not ("imei1" or "sn" or "imei2" or "meid" or "eid" or "ean");
             if(FieldsPanel.Children.Count==0||general&&!spec)
             {
                 FieldsPanel.Children.Add(new TextBlock{Text=general?"商品与批次":"条码数据",FontSize=12,FontWeight=FontWeights.SemiBold,
@@ -114,18 +136,18 @@ public partial class WorkPage : UserControl
             }
             var row=new DockPanel{Margin=new(0,0,0,6)};
             var label=new TextBlock{Text=Fields.Label(key),Width=76,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=key};
-            var field=new TextBox{Text=values.GetValueOrDefault(key,""),MinHeight=30,MaxLength=512,Tag=key,IsReadOnly=s==null||s.Printed,
-                ToolTip=key=="demo"?"若原图确认没有演示标识，清空并点击确认核对":Fields.Label(key)+" · 点击查看原图局部"};
+            var field=new TextBox{Text=values.GetValueOrDefault(key,""),MinHeight=30,MaxLength=512,Tag=key,IsReadOnly=s.Printed||s.MatchedId==null,
+                ToolTip=key=="demo"?"原图没有演示标识时，清空后点击「已核对信息」":Fields.Label(key)+" · 点击查看原图局部"};
             if(!general)field.FontFamily=new FontFamily("Consolas");
-            if(s?.Alerts.ContainsKey(key)==true&&!s.Verified)field.BorderBrush=(Brush)FindResource("Amber");
+            if(s.Alerts.ContainsKey(key)&&!s.Verified)field.BorderBrush=(Brush)FindResource("Amber");
             field.GotKeyboardFocus+=(_,_)=>CropTo(key);
             field.TextChanged+=(_,_)=>{
-                if(s==null||s!=Current||s.Printed)return;
+                if(s!=Current||s.Printed)return;
                 s.Verified=false;s.Values[key]=field.Text.Trim();
                 if(!s.Notes.Contains("有手工修改，请确认核对"))s.Notes.Add("有手工修改，请确认核对");
                 // Block the old row immediately, even if the user switches rows
                 // before the delayed preview has a chance to run.
-                s.Check(Active);
+                s.Check(desk.Library.Find(s.MatchedId));
                 OneButton.IsEnabled=Batch.IsEnabled=BtwButton.IsEnabled=PngButton.IsEnabled=false;
                 debounce.Stop();debounce.Start();
             };
@@ -145,6 +167,7 @@ public partial class WorkPage : UserControl
         var region=Current.Regions.GetValueOrDefault(key);
         if(region==null)
         {
+            if(Current.MatchedId==null)return;
             var p=Active.Elements.FirstOrDefault(e=>e.Keys().Contains(key));
             if(p==null)return;region=Mark.Of(p);
         }
@@ -162,7 +185,8 @@ public partial class WorkPage : UserControl
         string? warning=null;
         try
         {
-            if(r is {MatchedId:null}){Board.Image=null;Pixels.Text="未匹配";Dimensions.Text="参考照片";}
+            if(sample&&ImportTemplate==null){Board.Image=null;Pixels.Text="600 dpi";Dimensions.Text="等待导入";}
+            else if(r is {MatchedId:null}){Board.Image=null;Pixels.Text="请选择模板";Dimensions.Text="校正后照片";}
             else
             {
                 var raster=Render.Make(Active,r?.Values??Active.Sample());
@@ -173,19 +197,26 @@ public partial class WorkPage : UserControl
         }
         catch(Exception ex){Board.Image=null;warning=ex.Message;r?.Errors.Add(ex.Message);}
         Board.InvalidateVisual();
-        if(r!=null)warning=string.Join("；",r.Issues.Distinct());
+        if(r!=null)warning=string.Join("\n",r.Issues.Distinct().OrderByDescending(x=>x.Contains("已保留模板")||x.Contains("纸边")));
+        NoticeScroll.ScrollToTop();
         bool issue=!string.IsNullOrEmpty(warning);
-        RecordState.Text=sample?"示例数据":r!.State;
+        RecordState.Text=sample?"待导入":r!.MatchedId==null?"待选模板":r.State;
         Badge.Background=issue?new SolidColorBrush(Color.FromRgb(255,240,214)):(Brush)FindResource("Mint");
         RecordState.Foreground=(Brush)FindResource(issue?"Amber":"Accent");
         Notice.Background=issue?new SolidColorBrush(Color.FromRgb(255,248,231)):new SolidColorBrush(Color.FromRgb(240,246,248));
         Message.Foreground=(Brush)FindResource(issue?"Amber":"Muted");
-        Message.Text=issue?warning:sample?"当前为通用模板示例，号码仅作占位。导入照片后可核对真实信息。":
-            r!.Printed?"已提交作业，请在打印机端确认出纸。":$"已回读 {Active.Elements.Count(p=>p.Barcode)} 个条码。点击字段可放大对应照片区域。";
+        Message.Text=sample?(ImportTemplate==null?"可自动匹配已有模板，也可以在上方指定一个模板用于整批照片。":"已指定模板。示例号码仅供预览，导入照片后会读取实际信息。"):
+            r!.Aligned.Length==0?string.Join("；",r.Notes)+"。请更换照片。":
+            r.MatchedId==null?(
+                (r.BorderFound?"":"纸边不清，请先校正四角。")+"未匹配到已有模板，请在「本张模板」中选择。若需建立新版式，请使用左侧「制作模板」。"):
+            issue?(r.Verified||!Active.Approved||r.Duplicate!=null?warning:
+                warning+"\n对照原图检查后，点击「已核对信息」。"):r.Printed?"已提交作业，请在打印机端确认出纸。":
+            $"已回读 {Active.Elements.Count(p=>p.Barcode)} 个条码。点击字段可查看照片局部，核对后可导出 PNG。";
         Message.ToolTip=Message.Text;
-        PngButton.IsEnabled=!issue&&Board.Image!=null;
-        BtwButton.IsEnabled=Active.Approved&&!issue&&Board.Image!=null;
-        BtwButton.ToolTip=sample?"导出带测试占位符的通用模板":"导出已核对的单机标签";
+        PngButton.IsEnabled=!sample&&!issue&&Board.Image!=null;
+        PngButton.ToolTip=PngButton.IsEnabled?"导出本张标签的 600 dpi 黑白 PNG":sample?"请先导入照片":"请先处理上方提示";
+        ZoomTools.Visibility=EmptyPreview.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+        BtwButton.IsEnabled=false;
         OneButton.IsEnabled=r?.Ready==true;
         UpdateCounts();
         refreshing=true;List.Items.Refresh();refreshing=false;
@@ -195,39 +226,52 @@ public partial class WorkPage : UserControl
         if(paths.Length==0)return;
         issuesOnly=false;Scan? start=null;int done=0;
         var library=desk.Library.Templates.ToList();
+        var selected=ImportTemplate;
         await desk.Busy("正在识别照片","启动本地识别引擎…",async token=>{
             foreach(string path in paths)
             {
                 token.ThrowIfCancellationRequested();
                 desk.BusyLine.Text=$"{++done} / {paths.Length}   ·   "+Path.GetFileName(path);
                 Scan row;
-                try{row=await Task.Run(()=>desk.Analyzer.Read(path,library,token:token),token);}
+                try{row=await Task.Run(()=>desk.Analyzer.Read(path,library,selected,token:token),token);}
                 catch(OperationCanceledException){throw;}
-                catch(Exception ex){row=new(){File=path,Notes={ex.Message},Uncertain=true};}
+                catch(Exception ex){row=new(){File=path,Notes={ex.Message},Uncertain=true,MatchedId=selected?.Id,MatchedRevision=selected?.Revision??0};}
                 start??=row;
                 desk.Rows.Add(row);
             }
-            desk.Tell($"本次导入 {done} 台  ·  可逐台核对后批量打印");
+            desk.Tell($"已导入 {done} 张照片  ·  选择记录，核对信息后导出 PNG");
         },true);
         Current=start??Current;Refresh();
     }
-    async Task Switch(Layout? template,string? file=null,CornerDialog? crop=null,bool auto=false)
+    // Rerun recognition for this row only. Keep the layout and any manual
+    // perspective, unless the user explicitly picks a new layout or image.
+    internal async Task Reprocess(Layout? template=null,string? file=null,double[]? corners=null,int turns=0)
     {
         var previous=Current;if(previous==null)return;
-        if(previous.Printed&&!desk.Ask("该页已提交过，更换照片或模板后将解除补打保护，继续吗？")){Refresh();return;}
+        if(previous.Printed&&!desk.Ask("该页已提交过，重新识别将解除补打保护，继续吗？")){Refresh();return;}
         if(previous.Notes.Contains("有手工修改，请确认核对")&&!desk.Ask("重新识别会替换当前记录中的手工修改，继续吗？")){Refresh();return;}
-        bool changed=await desk.Busy("重新识别","按所选模板和照片读取字段…",async token=>{
-            var scan=await Task.Run(()=>desk.Analyzer.Read(file??previous.File,desk.Library.Templates,auto?null:template,
-                corners:crop?.Points,turns:crop?.Turns??0,token:token),token);
+        template??=desk.Library.Find(previous.MatchedId);
+        if(file==null&&corners==null&&previous.ManualCorners)
+        {
+            corners=previous.Corners;turns=previous.Turns;
+        }
+        var library=desk.Library.Templates.ToList();
+        bool changed=await desk.Busy("重新识别",template==null?"仅匹配已有模板…":"保留模板  ·  "+template.Display,async token=>{
+            var scan=await Task.Run(()=>desk.Analyzer.Read(file??previous.File,library,template,
+                corners:corners,turns:turns,token:token),token);
             desk.Rows[desk.Rows.IndexOf(previous)]=scan;Current=scan;
         },true);
-        if(changed)issuesOnly=false;Refresh();
+        if(changed)
+        {
+            issuesOnly=false;
+            desk.Tell(Current?.MatchedId==null?"未匹配，请为本张照片选择已有模板。":"已更新本张照片  ·  "+desk.Library.Find(Current.MatchedId)?.Display);
+        }
+        Refresh();
     }
     async void TemplatePicked(object sender,SelectionChangedEventArgs e)
     {
-        if(refreshing||TemplatePicker.SelectedItem is not Layout t||!IsVisible)return;
-        if(Current==null){Active=t;Show();return;}
-        if(Current.MatchedId!=t.Id)await Switch(t);
+        if(refreshing||TemplatePicker.SelectedItem is not Layout t||!IsVisible||Current==null)return;
+        if(Current.MatchedId!=t.Id||Current.MatchedRevision!=t.Revision)await Reprocess(template:t);
     }
     void RowChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -236,7 +280,6 @@ public partial class WorkPage : UserControl
     }
     async void ImportClick(object sender,RoutedEventArgs e)=>await LoadPhotos(DeskWindow.Photos(true));
     async void EmptyClick(object sender,System.Windows.Input.MouseButtonEventArgs e)=>await LoadPhotos(DeskWindow.Photos(true));
-    async void NewClick(object sender,RoutedEventArgs e)=>await desk.NewFromPhoto(Current?.File,Current);
     void RemoveClick(object sender,RoutedEventArgs e)
     {
         if(Current==null)return;
@@ -250,23 +293,23 @@ public partial class WorkPage : UserControl
         desk.Rows.Clear();Current=null;issuesOnly=false;Refresh();
     }
     void OnlyIssues(object sender,RoutedEventArgs e){issuesOnly=!issuesOnly;Refresh();}
-    async void Redo(object sender,RoutedEventArgs e)=>await Switch(null,auto:true);
+    async void Redo(object sender,RoutedEventArgs e)=>await Reprocess();
     async void ReplaceClick(object sender,RoutedEventArgs e)
     {
-        var f=DeskWindow.Photos(false).FirstOrDefault();if(f!=null)await Switch(null,f,auto:true);
+        var f=DeskWindow.Photos(false).FirstOrDefault();if(f!=null)await Reprocess(file:f);
     }
     async void AdjustCorners(object sender,RoutedEventArgs e)
     {
         if(Current==null||Current.Corners.Length!=8)return;
         try{
-            var dialog=new CornerDialog(Current){Owner=desk};
-            if(dialog.ShowDialog()==true)await Switch(Active,crop:dialog);
+            var dialog=new CornerDialog(Current,Current.MatchedId==null?"仅重新匹配已有模板":"保留模板  ·  "+Active.Display){Owner=desk};
+            if(dialog.ShowDialog()==true)await Reprocess(corners:dialog.Points,turns:dialog.Turns);
         }catch(Exception ex){desk.Warn(ex.Message);}
     }
     void ConfirmClick(object sender,RoutedEventArgs e)
     {
-        if(Current==null||Current.Printed)return;
-        if(Current.MatchedId==null){desk.Warn("请先选择现有模板，或从此照片制模。");return;}
+        if(Current==null||Current.Printed||Current.Aligned.Length==0)return;
+        if(Current.MatchedId==null){desk.Warn("请先为本张照片选择已有模板。");return;}
         if(Active.Keys().Contains("demo")&&!Current.Values.ContainsKey("demo"))
         {
             if(!desk.Ask("未读出演示标识。确认照片中确实没有该标识吗？"))return;
@@ -279,7 +322,6 @@ public partial class WorkPage : UserControl
     {
         Board.PhotoOnly=!Board.PhotoOnly;Compare.Content=Board.PhotoOnly?"返回排版":"对照原图";Board.InvalidateVisual();
     }
-    void EditLayout(object sender,RoutedEventArgs e)=>desk.ShowEditor(Active,Current);
     void ZoomIn(object s,RoutedEventArgs e)=>Board.ZoomBy(1.25);
     void ZoomOut(object s,RoutedEventArgs e)=>Board.ZoomBy(.8);
     void Fit(object s,RoutedEventArgs e)=>Board.Fit();
@@ -288,13 +330,7 @@ public partial class WorkPage : UserControl
     {
         debounce.Stop();Evaluate();
         if(!PngButton.IsEnabled||Board.Image==null)return;
-        var path=desk.SaveAs(Active.Title+(Current==null?"_TEST":"_单机"),"600 DPI 单色点阵","png");if(path==null)return;
-        try{
-            var raster=Render.Make(Active,Current?.Values??Active.Sample());
-            if(raster.Errors.Count!=0)throw new InvalidDataException(string.Join("；",raster.Errors));
-            File.WriteAllBytes(path,raster.Png());
-            desk.Tell("PNG 已导出  ·  "+path);
-        }catch(Exception ex){desk.Warn(ex.Message);}
+        if(Current!=null)desk.ExportPng(Active,Current.Values,"_单机");
     }
     async void SaveBtw(object sender,RoutedEventArgs e)
     {

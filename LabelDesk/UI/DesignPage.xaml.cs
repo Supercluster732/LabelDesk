@@ -15,8 +15,9 @@ public partial class DesignPage:UserControl
     Layout t=null!;
     Scan? source;
     Values input=[];
-    List<Layout> undo=[],redo=[];
-    bool dirty, fresh, switching,known=true;
+    sealed record History(Layout Layout,Values Input);
+    List<History> undo=[],redo=[];
+    bool dirty, fresh, switching;
     Element? Selected=>Board.Selected;
     public DesignPage(DeskWindow owner)
     {
@@ -28,10 +29,11 @@ public partial class DesignPage:UserControl
         Board.SizeChanged+=(_,_)=>UpdateZoom();Board.ZoomChanged+=UpdateZoom;
         Board.Captured+=Cut;
     }
-    public void Open(Layout layout,Scan? example,bool isNew,bool reuse=true)
+    public void Open(Layout layout,Scan? example,bool isNew)
     {
-        source=example;t=layout.Copy();dirty=fresh=isNew;known=reuse;
-        input=example?.Values.ToDictionary()??t.Sample();
+        source=example;t=layout.Copy();dirty=fresh=isNew;
+        EditorTitle.Text=isNew?"新模板草稿":"编辑模板";
+        input=example?.Values.ToDictionary()??[];
         undo.Clear();redo.Clear();
         Board.Layout=t;Board.Photo=source?.Aligned.Length>0?DeskWindow.Photo(source.Aligned):null;
         Board.PhotoOnly=false;Board.RegionMode=false;
@@ -50,13 +52,13 @@ public partial class DesignPage:UserControl
     void Push()
     {
         if(t==null)return;
-        undo.Add(t.Copy());if(undo.Count>45)undo.RemoveAt(0);redo.Clear();
+        undo.Add(new(t.Copy(),new(input)));if(undo.Count>45)undo.RemoveAt(0);redo.Clear();
     }
-    void Restore(List<Layout> from,List<Layout> to)
+    void Restore(List<History> from,List<History> to)
     {
         if(from.Count==0)return;
         int i=Selected==null?0:t.Elements.IndexOf(Selected);
-        to.Add(t.Copy());t=from[^1];from.RemoveAt(from.Count-1);
+        to.Add(new(t.Copy(),new(input)));t=from[^1].Layout;input=from[^1].Input;from.RemoveAt(from.Count-1);
         Board.Layout=t;SetSelected(t.Elements.ElementAtOrDefault(i)??t.Elements.FirstOrDefault());Invalidate();
         if(TemplatePane.Visibility==Visibility.Visible)TemplateSettings();
     }
@@ -110,7 +112,7 @@ public partial class DesignPage:UserControl
             Board.Image=raster.Bitmap();
             Detail.Text=raster.Errors.Count>0?string.Join("；",raster.Errors.Distinct()):
                 Board.RegionMode?"在照片上拖出矩形，松开后提取黑色图案。":
-                count>0?"橙色虚线为待核对对象。请点击对应对象检查文字、字体或图标。":
+                count>0?"点「待核对」逐项检查橙色虚线框，核对完成后保存模板。导出 PNG 只生成图片。":
                 "拖动对象或右下角手柄  ·  方向键微调 0.1 mm  ·  按住空格平移";
             Detail.Foreground=(Brush)FindResource(raster.Errors.Count>0?"Amber":"Muted");
         }
@@ -119,7 +121,7 @@ public partial class DesignPage:UserControl
     }
     Values PreviewValues()
     {
-        var v=t.Sample();foreach(var pair in input)v[pair.Key]=pair.Value;
+        Values v=source==null?t.Sample():new();foreach(var pair in input)v[pair.Key]=pair.Value;
         return v;
     }
     void Add(Element p)
@@ -166,7 +168,7 @@ public partial class DesignPage:UserControl
     {
         if(source==null)return;Board.PhotoOnly=false;CropIcon.Content="框选图标";
         try{
-            using var mat=OpenCvSharp.Cv2.ImDecode(source.Aligned,OpenCvSharp.ImreadModes.Color);
+            using var mat=OpenCvSharp.Cv2.ImDecode(source.AnalysisImage.Length>0?source.AnalysisImage:source.Aligned,OpenCvSharp.ImreadModes.Color);
             var rect=Geometry.Pixels(r,mat,t.Width,t.Height);
             Add(new(){Kind=Kind.Image,Name="照片图标",Mask=Masks.Extract(mat,rect),X=Math.Round(r.X,2),Y=Math.Round(r.Y,2),
                 W=Math.Round(r.W,2),H=Math.Round(r.H,2),Fingerprint=Masks.Fingerprint(mat,rect),NeedsReview=true});
@@ -234,6 +236,14 @@ public partial class DesignPage:UserControl
         int i=0;foreach(var el in new FrameworkElement[]{Ui.Text(left),a,Ui.Text("   "+right),b}){Grid.SetColumn(el,i++);row.Children.Add(el);}
         Props.Children.Add(row);
     }
+    void Toggle(StackPanel area,string label,bool current,Action<bool> setter)
+    {
+        var control=new CheckBox{Content=label,IsChecked=current,Margin=new(0,3,0,7)};
+        control.Click+=(_,_)=>{
+            Push();setter(control.IsChecked==true);ShowProperties();Invalidate();
+        };
+        area.Children.Add(control);
+    }
     void ShowProperties()
     {
         if(Props==null)return;
@@ -251,8 +261,9 @@ public partial class DesignPage:UserControl
             ComboBox types=new(){ItemsSource=new[]{"Code 128","EAN-13","QR Code"},SelectedIndex=p.Kind switch{Kind.Code128=>0,Kind.Ean13=>1,_=>2}};
             types.SelectionChanged+=(_,_)=>{
                 Push();p.Kind=types.SelectedIndex switch{0=>Kind.Code128,1=>Kind.Ean13,_=>Kind.Qr};
-                p.Dots=p.Kind==Kind.Code128?4:7;
-                p.Caption=p.Kind!=Kind.Qr;
+                p.Dots=p.Kind==Kind.Code128?4:7;p.RasterModuleDots=null;
+                p.Caption=p.Kind!=Kind.Qr;p.MatrixEan=false;p.Compact128=false;
+                p.RasterCaptionInsetMm=null;p.CaptionX=p.CaptionY=0;
                 ShowProperties();Invalidate();
             };Line(Props,"码制",types);
         }
@@ -267,25 +278,63 @@ public partial class DesignPage:UserControl
                 p.Content="{"+Fields.Titles.Keys.ElementAt(fields.SelectedIndex-1)+"}";ShowProperties();Invalidate();
             };
             Line(Props,"替换内容",fields);
+            foreach(var key in p.Keys().Distinct())
+            {
+                string current=PreviewValues().GetValueOrDefault(key,"");
+                var value=EditText(current,s=>input[key]=s.Trim());
+                value.ToolTip="本次预览和 PNG 的字段值，改变后所有绑定此字段的对象会一起更新。";
+                Line(Props,Fields.Label(key),value);
+                if(source?.Alerts.TryGetValue(key,out var hint)==true)
+                    Props.Children.Add(Ui.Text(hint,"MutedText"));
+            }
         }
         Section(Props,"位置和尺寸  /  mm");
         Pair("X",Num(p.X,v=>p.X=v,0,106),"Y",Num(p.Y,v=>p.Y=v));
         Pair("宽",Num(p.W,v=>p.W=v,.1,106),"高",Num(p.H,v=>p.H=v,.1));
         if(p.Barcode)
         {
-            Line(Props,"模块点数",EditText(p.Dots.ToString(),s=>p.Dots=(int)Math.Round(Ui.Number(s,"模块点数",1,64))));
+            var unit=EditText(p.Pitch.ToString("0.######",CultureInfo.InvariantCulture),s=>{
+                double pitch=Ui.Number(s,"模块点数",1,64);
+                int dots=(int)Math.Round(pitch);
+                if(pitch!=dots&&(p.Kind==Kind.Qr||pitch<3.5))
+                    throw new InvalidDataException("二维码及小于 3.5 点的模块请使用整数。");
+                p.Dots=dots;p.RasterModuleDots=pitch==dots?null:pitch;
+            });
+            unit.ToolTip="一维码按实测总宽分配整点边缘。输入整数可恢复等宽模块。二维码仅用整数。";
+            Line(Props,"模块点数",unit);
+            if(p.Kind==Kind.Code128)
+                Toggle(Props,"紧凑编码（自动切换字符集）",p.Compact128,v=>p.Compact128=v);
+            if(t.DarkBackground)
+            {
+                Toggle(Props,"条码区域使用白底黑条",p.Panel!=null,v=>p.Panel=v?new LightPanel(2,.2,2,.2):null);
+                if(p.Panel is {} pan)
+                {
+                    Pair("白左",Num(pan.Left,v=>p.Panel=p.Panel! with{Left=v}),"白右",Num(pan.Right,v=>p.Panel=p.Panel! with{Right=v}));
+                    Pair("白上",Num(pan.Top,v=>p.Panel=p.Panel! with{Top=v}),"白下",Num(pan.Bottom,v=>p.Panel=p.Panel! with{Bottom=v}));
+                }
+            }
             var caption=new CheckBox{Content="显示下方明文",IsChecked=p.Caption};
             caption.Click+=(_,_)=>{Push();p.Caption=caption.IsChecked==true;ShowProperties();Invalidate();};
             if(p.Kind!=Kind.Qr)Props.Children.Add(caption);
             if(p.Kind==Kind.Code128&&p.Caption)
             {
                 Line(Props,"明文前缀",EditText(p.Prefix,s=>p.Prefix=s));
-                Pair("文字 X",Num(p.CaptionX,v=>p.CaptionX=v,-25,25),"  字 Y",Num(p.CaptionY,v=>p.CaptionY=v,-.1,25));
-                Props.Children.Add(Ui.Text("明文相对条码的水平和垂直偏移，单位 mm。","MutedText"));
+                Pair("文字 X",Num(p.CaptionX,v=>{p.CaptionX=v;p.RasterCaptionInsetMm=null;ShowProperties();},-25,25),"  字 Y",Num(p.CaptionY,v=>p.CaptionY=v,-.1,25));
+                var inset=EditText(p.RasterCaptionInsetMm?.ToString("0.###",CultureInfo.InvariantCulture)??"",
+                    s=>p.RasterCaptionInsetMm=string.IsNullOrWhiteSpace(s)?null:Ui.Number(s,"左端距离",-25,25),true);
+                Line(Props,"起笔距离",inset);
+                Props.Children.Add(Ui.Text("以第一根条为基准，单位 mm。小幅修正起笔时保持右端。留空或调整文字 X 可取消。","MutedText"));
+            }
+            if(p.Kind==Kind.Ean13&&p.Caption)
+            {
+                Toggle(Props,"使用 5 × 7 点阵数字",p.MatrixEan,v=>p.MatrixEan=v);
+                Line(Props,"明文 Y",Num(p.CaptionY,v=>p.CaptionY=v,-.1,25));
+                if(p.MatrixEan)
+                    Pair("首位 X",Num(p.CaptionX,v=>p.CaptionX=v,-3,3),"字高",Num(p.TextMm,v=>p.TextMm=v,.4,12));
             }
             Props.Children.Add(Ui.Text("条码宽度按整点生成，宽度框用于限制可用空间。","MutedText"));
         }
-        if(p.Kind==Kind.Text||p.Barcode&&p.Caption)
+        if(p.Kind==Kind.Text||p.Barcode&&p.Caption&&!(p.Kind==Kind.Ean13&&p.MatrixEan))
         {
             Section(Props,"字体");
             if(!string.IsNullOrEmpty(source?.FontEstimate))
@@ -321,13 +370,18 @@ public partial class DesignPage:UserControl
         Line(TemplatePane,"模板名称",EditText(t.Title,s=>t.Title=s.Trim()));
         Line(TemplatePane,"宽度 mm",Num(t.Width,v=>t.Width=v,10,106));
         Line(TemplatePane,"高度 mm",Num(t.Height,v=>t.Height=v,8,300));
+        Toggle(TemplatePane,"深色底、浅色文字和图标",t.DarkBackground,v=>t.DarkBackground=v);
         Line(TemplatePane,"S/N 位数",Num(t.SnLength,v=>t.SnLength=(int)v,0,80));
         TemplatePane.Children.Add(Ui.Text("S/N 位数填 0 表示不限制长度。","MutedText"));
+        Section(TemplatePane,"当前 PNG 的字段值");
+        TemplatePane.Children.Add(Ui.Text("修改会同步到所有关联的文字和条码。这里的输入不会随模板包保存。","MutedText"));
+        foreach(var key in t.Keys())
+            Line(TemplatePane,Fields.Label(key),EditText(PreviewValues().GetValueOrDefault(key,""),s=>input[key]=s.Trim()));
         Section(TemplatePane,"用于自动匹配的商品规格");
         foreach(string key in Fields.SpecKeys)Line(TemplatePane,Fields.Label(key),EditText(t.Match.GetValueOrDefault(key,""),s=>{
             if(string.IsNullOrWhiteSpace(s))t.Match.Remove(key);else t.Match[key]=s.Trim();
         }));
-        TemplatePane.Children.Add(Ui.Text("仅保留该款商品的已确认信息。IMEI、S/N 和日期将从每台照片重新读取。","MutedText"));
+        TemplatePane.Children.Add(Ui.Text("仅保留该款商品的已确认信息。IMEI、S/N、EID 和日期将从每台照片重新读取。","MutedText"));
     }
     List<string> Inspect()
     {
@@ -365,27 +419,47 @@ public partial class DesignPage:UserControl
                 var renamed=t.Copy();renamed.Title+=" 副本";t=desk.Library.Save(renamed,true);
             }
             else t=desk.Library.Save(t,false);
-            Open(t,source,false,known);
-            desk.Tell("已保存  ·  "+t.Display+"    可在模板库导出模板包和通用 BTW");
+            var edited=input;
+            Open(t,source,false);
+            input=edited;
+            Invalidate(false);
+            desk.Tell("已保存  ·  "+t.Display+"    可以直接导出 PNG 或到模板库导出模板包");
             return true;
         }catch(Exception ex){desk.Warn(ex.Message);return false;}
     }
+    internal Values ExportValues()=>PreviewValues();
+    void ExportPng(object s,RoutedEventArgs e)
+    {
+        var suffix=source==null?"_TEST":t.Elements.Any(p=>p.NeedsReview)||!source.BorderFound?"_校样":"_单机";
+        desk.ExportPng(t,ExportValues(),suffix);
+    }
     void SaveClick(object s,RoutedEventArgs e)=>Save(false);
     void CopyClick(object s,RoutedEventArgs e)=>Save(true);
-    async void NewClick(object s,RoutedEventArgs e)=>await desk.NewFromPhoto();
+    void NewClick(object s,RoutedEventArgs e)=>desk.ShowNew();
     async void Rectify(object s,RoutedEventArgs e)
     {
         if(source==null)return;
-        try{
-            var dlg=new CornerDialog(source){Owner=desk};
-            if(dlg.ShowDialog()!=true||!desk.Ask("重新识别会生成一份新草稿并替换当前画布，已保存的模板不会改动。继续吗？"))return;
-            await desk.Busy("校正并重建","按调整后的四角重新识别…",async token=>{
-                var photo=await Task.Run(()=>desk.Analyzer.Read(source.File,known?desk.Library.Templates:[],null,t.Width,t.Height,dlg.Points,dlg.Turns,token));
-                var draft=await Task.Run(()=>Designer.Draft(photo,desk.Library.Templates,known),token);
-                Open(draft,photo,true,known);
-            },true);
-        }catch(Exception ex){desk.Warn(ex.Message);}
+        try
+        {
+            var dlg=new CornerDialog(source,"只校正参考照片，保留画布上的对象和位置"){Owner=desk};
+            if(dlg.ShowDialog()==true)await CorrectReference(dlg.Points,dlg.Turns);
+        }
+        catch(Exception ex){desk.Warn(ex.Message);}
+    }
+    internal async Task CorrectReference(double[] points,int turns)
+    {
+        if(source==null)return;
+        var original=source;
+        if(await desk.Busy("校正参考图","保留当前模板与手工调整，只更新参考图…",async token=>
+        {
+            var photo=await Task.Run(()=>desk.Analyzer.Read(original.File,[],t,t.Width,t.Height,points,turns,token),token);
+            source=photo;Board.Photo=DeskWindow.Photo(photo.Aligned);
+            // Leave any manually edited fields alone.
+            foreach(var (key,value) in photo.Values)
+                if(!input.TryGetValue(key,out var saved)||saved==original.Values.GetValueOrDefault(key))input[key]=value;
+            if(Blend.Value==0)Blend.Value=35;
+            if(TemplatePane.Visibility==Visibility.Visible)TemplateSettings();else ShowProperties();
+            Invalidate(false);
+        },true))desk.Tell("已校正参考图，保留原版式和手动修改。请核对照片与文字。");
     }
 }
-
-

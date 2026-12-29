@@ -100,6 +100,12 @@ public static class Render
             font.MeasureText(value,out bounds,black);
             float drawX=(float)(x+(centered?(w-bounds.Width)*.5:margin)-bounds.Left);
             float baseline=y+(h-bounds.Height)/2-bounds.Top;
+            if(p.Kind is Kind.Code128 or Kind.Text && p.RasterCaptionInsetMm is double inset)
+            {
+                int target=Px(p.X)+Px(inset);
+                if(target<0)problems.Add(p.Name+" 明文超出标签左边缘");
+                else if(CaptionRaster.Draw(c,value,font,black,bounds,drawX,baseline,x,y,target))return;
+            }
             c.DrawText(value,drawX,baseline,SKTextAlign.Left,font,black);
         }
         foreach(Element p in t.Elements)
@@ -129,10 +135,16 @@ public static class Render
                     c.DrawBitmap(image,SKRect.Create(x,y,w,h),black);
                 }
                 if(!p.Barcode||string.IsNullOrEmpty(value))continue;
-                var matrix=Codecs.Encode(p.Kind,value);
+                var matrix=Codecs.Encode(p.Kind,value,p.Compact128);
                 int d=p.Dots;
                 bool qr=p.Kind==Kind.Qr,ean=p.Kind==Kind.Ean13;
-                int actual=d*matrix.Width;
+                double pitch=p.Pitch;
+                // Round cumulative positions, never the bitmap. Every edge
+                // lands on a whole printer dot without accumulated drift.
+                int Edge(int i)=>(int)Math.Round(i*pitch);
+                var edges=BarEdges.Fit(matrix,pitch);
+                int Gap(int modules)=>(int)Math.Ceiling(modules*pitch);
+                int actual=Edge(matrix.Width);
                 if(actual>w+2||qr&&actual>h+2)problems.Add($"{p.Name} 需要 {Mm(actual):0.00} mm，请调宽或修改模块点数");
                 if(x+actual>width||y+h>height) problems.Add(p.Name+" 条码超出标签");
                 if(qr)h=actual;
@@ -142,22 +154,23 @@ public static class Render
                     if(matrix[i,j])
                     {
                         bool guard=ean&&(i<3||i>=92||i>=45&&i<50);
-                        c.DrawRect(x+i*d,y+j*d,d,qr?d:h+(guard?extra:0),fill);
+                        c.DrawRect(x+edges[i],y+j*d,edges[i+1]-edges[i],qr?d:h+(guard?extra:0),fill);
                     }
                 if(p.Caption&&!qr)
                 {
                     int ty=y+h+Px(.12+p.CaptionY),th=Px(p.TextMm);
-                    if(ean)
+                    if(ean&&p.MatrixEan)EanDigits.Draw(c,fill,value,x,ty,th,pitch,Px(p.CaptionX));
+                    else if(ean)
                     {
-                        Text(p,value[..1],x-11*d+(int)Math.Round(.64*d),ty,8*d,th,true);
+                        Text(p,value[..1],x+Edge(-11)+(int)Math.Round(.64*pitch),ty,Edge(8),th,true);
                         // Optical inset for the digit groups on either side of the centre guard.
                         for(int i=1;i<13;i++)
-                            Text(p,value.Substring(i,1),x+(3+(i-1)*7+(i>6?5:0))*d+
-                                (int)Math.Round((i>6?-.48:.81)*d),ty,7*d,th,true);
+                            Text(p,value.Substring(i,1),x+Edge(3+(i-1)*7+(i>6?5:0))+
+                                (int)Math.Round((i>6?-.48:.81)*pitch),ty,Edge(7),th,true);
                     }
                     else Text(p,p.Prefix+value,x+Px(p.CaptionX),ty,w-Px(p.CaptionX),th);
                 }
-                symbols.Add((p,new(x,y,actual,h),value,(qr?4:ean?11:10)*d,(qr?4:ean?7:10)*d));
+                symbols.Add((p,new(x,y,actual,h),value,Gap(qr?4:ean?11:10),Gap(qr?4:ean?7:10)));
             }
             catch(Exception ex){problems.Add(p.Name+" · "+ex.Message);}
         }
@@ -183,13 +196,48 @@ public static class Render
                 if(actual!=expected)problems.Add(p.Name+" 点阵回读失败");
             }
         }
+        if(t.DarkBackground)
+        {
+            // Reverse the carrier, letters and symbols. Positive barcode
+            // islands retain their own polarity including their quiet zones.
+            var positive=(byte[])gray.Clone();
+            for(int i=0;i<gray.Length;i++)gray[i]=(byte)(255-gray[i]);
+            foreach(var (p,r,_,l,rr) in symbols)
+            {
+                if(p.Panel is not {} panel)continue;
+                int x0=Math.Max(0,r.X-Math.Max(l,Px(panel.Left)));
+                int x1=Math.Min(width,r.Right+Math.Max(rr,Px(panel.Right)));
+                int y0=Math.Max(0,r.Y-Math.Max(p.Kind==Kind.Qr?l:0,Px(panel.Top)));
+                double bottom=p.Kind==Kind.Ean13&&p.Caption?Math.Max(panel.Bottom,p.TextMm+.14+p.CaptionY):panel.Bottom;
+                int y1=Math.Min(height,r.Bottom+Math.Max(p.Kind==Kind.Qr?rr:0,Px(bottom)));
+                if(x1<=x0)continue;
+                for(int j=y0;j<y1;j++)Array.Copy(positive,j*width+x0,gray,j*width+x0,x1-x0);
+            }
+            if(verify)
+            {
+                using var output=result.Mat();
+                foreach(var (p,r,value,l,rr) in symbols)
+                {
+                    int q=p.Kind==Kind.Qr?l:0;
+                    var box=new Rect(r.X-l,r.Y-q,r.Width+l+rr,r.Height+q*2);
+                    if(Geometry.Clip(box,output)!=box)continue;
+                    using var patch=new Mat(output,box);
+                    using var optical=patch.Clone();
+                    if(p.Panel==null)Cv2.BitwiseNot(optical,optical);
+                    var code=Codecs.Decode(optical,p.Kind==Kind.Qr,false);
+                    string? actual=code?.BarcodeFormat==ZXing.BarcodeFormat.UPC_A?"0"+code.Text:code?.Text;
+                    if(actual!=value)problems.Add(p.Name+" 深底成图回读失败");
+                }
+            }
+        }
         return result;
     }
+    internal const byte InkLimit=145;
     public static unsafe byte[] Pixels(SKBitmap bm)
     {
         var output=new byte[bm.Width*bm.Height];int w=bm.Width,h=bm.Height,row=bm.RowBytes;
         var start=(byte*)bm.GetPixels();
-        for(int i=0;i<h;i++)for(int j=0;j<w;j++)output[i*w+j]=start[i*row+j]<145?(byte)0:(byte)255;
+        for(int i=0;i<h;i++)for(int j=0;j<w;j++)output[i*w+j]=start[i*row+j]<InkLimit?(byte)0:(byte)255;
         return output;
     }
 }

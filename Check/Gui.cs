@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LabelDesk;
 using LabelDesk.UI;
+using LabelDesk.Printing;
 
 internal static class Gui
 {
@@ -18,14 +19,46 @@ internal static class Gui
     {
         w.UpdateLayout();
         var root=(FrameworkElement)w.Content;
-        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,PixelFormats.Pbgra32);
+        var m=root.Margin;
+        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth+m.Left+m.Right),
+            (int)Math.Ceiling(root.ActualHeight+m.Top+m.Bottom),96,96,PixelFormats.Pbgra32);
         bitmap.Render(w);
         PngBitmapEncoder enc=new();enc.Frames.Add(BitmapFrame.Create(bitmap));
         using var file=File.Create(".work/verify/"+name+".png");enc.Save(file);
         Console.WriteLine(name+" "+root.RenderSize);
     }
     static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-    public static int Run(string path)
+    static async Task WaitForRecognition(DeskWindow w)
+    {
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while(w.BusyPanel.Visibility==Visibility.Visible&&timeout.Elapsed.TotalSeconds<90)await Task.Delay(60);
+        if(w.BusyPanel.Visibility==Visibility.Visible)throw new TimeoutException("Recognition");
+        await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+    }
+    static void AcceptCorners(CornerDialog dialog,string name)
+    {
+        try
+        {
+            Snap(dialog,name);
+            var root=(DockPanel)dialog.Content;
+            var buttons=root.Children.OfType<StackPanel>().Single();
+            Click(buttons.Children.OfType<Button>().Last());
+        }
+        finally{if(dialog.IsVisible)dialog.Close();}
+    }
+    static async Task ApplyCornerDialog(DeskWindow w,double[] points,string name)
+    {
+        var pending=w.Dispatcher.InvokeAsync(()=>
+        {
+            var dialog=w.OwnedWindows.OfType<CornerDialog>().Single();
+            Array.Copy(points,dialog.Points,8);
+            AcceptCorners(dialog,name);
+        },DispatcherPriority.ApplicationIdle);
+        Click(w.Work.CropButton);
+        await pending;
+        await WaitForRecognition(w);
+    }
+    public static int Run(string path,string? newPhoto)
     {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         Program.Theme(app);
@@ -36,7 +69,8 @@ internal static class Gui
             {
                 await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
                 Snap(w,"desk");
-                Check(w.Work.Board.Image!=null,"demo rendered");
+                Check(w.Work.Current==null&&!w.Work.PngButton.IsEnabled,"empty queue cannot export placeholder numbers");
+                Check(w.Title.Contains("V2.0")&&w.Work.BtwButton.Visibility==Visibility.Collapsed,"V2 PNG workflow");
                 w.Width=1040;w.Height=700;
                 await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
                 Snap(w,"small");
@@ -62,9 +96,114 @@ internal static class Gui
                 Check(w.Rows.All(x=>x.Duplicate!=null)&&!w.Work.Batch.IsEnabled,"block duplicates");
                 Click(w.Work.RemoveButton);
                 Check(w.Work.Current!.Ready,"remove duplicate");
+                if(newPhoto!=null)
+                {
+                    await w.Work.LoadPhotos([newPhoto]);
+                    await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Snap(w,"new-label");
+                    Check(w.PageHost.Content==w.Work && w.Work.Current!.MatchedId==null && !w.Work.PngButton.IsEnabled,"unknown photo stays in the queue until a template is chosen");
+                    var first=w.Rows[0];
+                    var unknown=w.Work.Current!;
+                    var points=unknown.Corners.ToArray();points[0]+=.002;
+                    await ApplyCornerDialog(w,points,"corners-unknown");
+                    Check(w.PageHost.Content==w.Work&&w.Work.Current!.MatchedId==null&&w.Work.Current.Corners.SequenceEqual(points),
+                        "manual crop of unmatched record stays unbound");
+                    var original=w.Default;
+                    w.Work.TemplatePicker.SelectedItem=original;
+                    await WaitForRecognition(w);
+                    Check(w.Work.Current!.MatchedId==original.Id&&w.Work.Current.Corners.SequenceEqual(points)&&!w.Work.Current.Ready,
+                        "binding a different layout preserves manual corners and flags mismatch");
+                    Snap(w,"mismatch");
+                    await w.Work.Reprocess(file:path);
+                    Check(w.Work.Current!.MatchedId==original.Id&&!w.Work.Current.Corners.SequenceEqual(points),"replacement keeps layout but resets crop");
+                    Click(w.Work.RemoveButton);
+                    Check(w.Work.Current==first&&first.Ready,"previous row unchanged");
+                    points=first.Corners.ToArray();points[0]+=.0004;
+                    await ApplyCornerDialog(w,points,"corners-bound");
+                    var adjusted=w.Work.Current!;
+                    Click(w.Work.RedoButton);
+                    await WaitForRecognition(w);
+                    Check(adjusted!=first&&w.Work.Current!=adjusted,"corner and reread buttons actually recognized twice");
+                    var saved=w.Work.Current!;
+                    Check(saved.MatchedId==original.Id&&saved.MatchedRevision==original.Revision&&saved.Corners.SequenceEqual(points)&&
+                        saved.Turns==first.Turns&&saved.Ready&&w.PageHost.Content==w.Work&&w.Work.PngButton.IsEnabled,"manual crop and reread retain binding, version and PNG");
+                    PngOutput.Write(w.Work.Active,saved.Values,".work/verify/work-corrected.png");
+                    w.Work.Use(original);
+                    await w.Work.LoadPhotos([newPhoto,path]);
+                    Check(w.Rows.Count==3&&w.Rows.All(s=>s.MatchedId==original.Id)&&!w.Work.Current!.Ready&&w.PageHost.Content==w.Work,
+                        "explicit preselection is used for the entire batch, including a mismatch");
+                    Click(w.Work.RemoveButton);Click(w.Work.RemoveButton);
+                    int templates=w.Library.Templates.Count;
+                    Click(w.NavEdit);
+                    Check(w.PageHost.Content==w.Maker&&w.Maker.Preview.Source==null&&!w.Maker.GenerateButton.IsEnabled,"new template asks for an independent sample");
+                    w.Width=1040;w.Height=700;
+                    await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Snap(w,"create");
+                    w.Width=1320;w.Height=850;
+                    w.Maker.Choose(newPhoto);Snap(w,"selected-photo");
+                    var accept=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};
+                    bool inspected=false;
+                    accept.Tick+=(_,_)=>{
+                        if(w.OwnedWindows.OfType<CornerDialog>().FirstOrDefault() is {} dialog)
+                        {
+                            inspected=true;accept.Stop();
+                            AcceptCorners(dialog,"corners-make");
+                        }
+                    };
+                    w.Maker.CheckEdges.IsChecked=true;
+                    accept.Start();
+                    try{await w.Maker.Generate();}finally{accept.Stop();}
+                    Check(inspected,"manual check before creating an independent draft");
+                    await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Snap(w,"new-label-draft");
+                    Check(w.PageHost.Content==w.Editor&&w.Editor.ExportPngButton.IsVisible&&w.Rows.Count==1&&w.Work.Current==saved&&
+                        w.Library.Templates.Count==templates,"only explicit creation opens a draft; queue and library unchanged");
+                    var layout=w.Editor.Board.Layout!;
+                    var values=w.Editor.ExportValues();
+                    Check(unknown.Values.Where(p=>p.Key is "imei1" or "imei2" or "sn" or "ean").All(p=>values.GetValueOrDefault(p.Key)==p.Value),
+                        "draft PNG uses the source photo's codes");
+                    PngOutput.Write(layout,values,".work/verify/editor-output.png");
+                    var pixels=Render.Make(layout,values);
+                    Check(pixels.Errors.Count==0&&pixels.Width==1772&&pixels.Height==1181,"editor PNG size and round trip");
+                    Click(w.Editor.SelectTemplate);
+                    await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Snap(w,"draft-fields");
+                    var check=w.Editor.TemplatePane.Children.OfType<CheckBox>().Single();
+                    bool previous=layout.DarkBackground;
+                    check.IsChecked=!previous;
+                    check.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Check(layout.DarkBackground!=previous,"switch background");
+                    Click(w.Editor.UndoButton);
+                    Check(w.Editor.Board.Layout!.DarkBackground==previous,"undo background");
+                    w.Width=1040;w.Height=700;
+                    await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Snap(w,"draft-small");
+                    w.Editor.Open(original,saved,false);
+                    var originalElement=w.Editor.Board.Layout!.Elements.First();
+                    originalElement.X+=.02;
+                    await w.Editor.CorrectReference(points,first.Turns);
+                    Check(w.Editor.Board.Layout.Id==original.Id&&w.Editor.Board.Layout.Revision==original.Revision&&
+                        w.Editor.Board.Layout.Elements.First()==originalElement&&w.Work.Current==saved,"editor correction preserves layout and user edits");
+                    w.ShowWork();
+                    Check(w.Work.Current==saved&&w.Work.Current.Ready,"return from design keeps the queue");
+                    Click(w.NavEdit);
+                    w.Maker.Choose(path);
+                    w.Maker.CheckEdges.IsChecked=false;
+                    Click(w.Maker.GenerateButton);
+                    await WaitForRecognition(w);
+                    Check(w.PageHost.Content==w.Editor&&w.Editor.Board.Layout!.Id!=original.Id&&w.Work.Current==saved&&
+                        w.Library.Templates.Count==templates,"even a known sample creates an independent draft in creation mode");
+                    w.Editor.Open(original,null,false);
+                }
                 w.Rows.Clear();w.Close();app.Shutdown(0);
             }
-            catch(Exception ex){Console.Error.WriteLine(ex);w.Rows.Clear();app.Shutdown(2);}
+            catch(Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                w.Rows.Clear();
+                if(w.Editor.Board.Layout is {} layout)w.Editor.Open(layout,null,false);
+                app.Shutdown(2);
+            }
         },DispatcherPriority.ApplicationIdle);
         return app.Run(w);
     }

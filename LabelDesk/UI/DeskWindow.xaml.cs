@@ -17,6 +17,7 @@ public partial class DeskWindow : Window
     internal readonly Analyzer Analyzer=new();
     internal readonly WorkPage Work;
     internal readonly DesignPage Editor;
+    internal readonly NewPage Maker;
     internal readonly ShelfPage Shelf;
     internal readonly DevicePage Device;
     internal readonly List<Scan> Rows=[];
@@ -32,7 +33,7 @@ public partial class DeskWindow : Window
         var display=SystemParameters.WorkArea;
         Width=Math.Min(1420,display.Width*.94);Height=Math.Min(900,display.Height*.94);
         if(display.Width<1160||display.Height<800)WindowState=WindowState.Maximized;
-        Work=new WorkPage(this);Editor=new DesignPage(this);Shelf=new ShelfPage(this);Device=new DevicePage(this);
+        Work=new WorkPage(this);Maker=new NewPage(this);Editor=new DesignPage(this);Shelf=new ShelfPage(this);Device=new DevicePage(this);
         ShowWork();UpdateDevice();
         if(Library.Warnings.Count>0)Loaded+=(_,_)=>Warn(string.Join("\n",Library.Warnings));
     }
@@ -51,9 +52,9 @@ public partial class DeskWindow : Window
     internal void Tell(string s){Status.Text=s;Status.ToolTip=s;}
     internal void Warn(string s)=>MessageBox.Show(this,s,"LabelDesk",MessageBoxButton.OK,MessageBoxImage.Warning);
     internal bool Ask(string s,string title="确认操作")=>MessageBox.Show(this,s,title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
-    internal static string[] Photos(bool multiple)
+    internal static string[] Photos(bool multiple,string? title=null)
     {
-        OpenFileDialog picker=new(){Filter="包装盒照片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp|所有文件|*.*",Multiselect=multiple,Title=multiple?"导入包装盒照片 · 每张照片一台手机":"选择标签照片"};
+        OpenFileDialog picker=new(){Filter="包装盒照片|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp|所有文件|*.*",Multiselect=multiple,Title=title??(multiple?"套用模板 · 每张照片一台手机":"更换当前照片 · 保留所选模板")};
         return picker.ShowDialog()==true?picker.FileNames:[];
     }
     internal static string SafeName(string name)=>string.Concat(name.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?'-':c)).Trim().TrimEnd('.');
@@ -88,12 +89,12 @@ public partial class DeskWindow : Window
     internal void ShowWork()
     {
         if(!Leave())return;
-        Navigate(Work,NavWork,"可拖入包装盒照片  ·  Ctrl + O 导入  ·  Ctrl + P 打印  ·  F1 操作指南");Work.Refresh();
+        Navigate(Work,NavWork,"Ctrl + O  套用照片     ·     Ctrl + N  制作模板     ·     F1  操作指南");Work.Refresh();
     }
     internal void ShowEditor(Layout t,Scan? example=null,bool fresh=false)
     {
         if(!Leave())return;
-        Navigate(Editor,NavEdit,"拖动调整位置和右下角尺寸  ·  方向键 0.1 mm，Shift + 方向键 1 mm  ·  空格拖动画布");
+        Navigate(Editor,NavEdit,"点选对象编辑  ·  拖动调整  ·  Ctrl + S 保存模板  ·  F1 操作指南");
         Editor.Open(t,example,fresh);
     }
     internal void ShowShelf()
@@ -107,7 +108,7 @@ public partial class DeskWindow : Window
         Navigate(Device,NavPrint,"校准只影响本机打印，不改变模板中各对象的位置");Device.LoadSettings();
     }
     void WorkClick(object sender,RoutedEventArgs e)=>ShowWork();
-    void EditorClick(object sender,RoutedEventArgs e){if(PageHost.Content!=Editor)ShowEditor(Work.Active,Work.Current);}
+    void EditorClick(object sender,RoutedEventArgs e){if(PageHost.Content!=Maker)ShowNew();}
     void LibraryClick(object sender,RoutedEventArgs e)=>ShowShelf();
     void DeviceClick(object sender,RoutedEventArgs e)=>ShowDevice();
     internal void HelpClick(object sender,RoutedEventArgs e)
@@ -116,6 +117,18 @@ public partial class DeskWindow : Window
         if(File.Exists(path))Process.Start(new ProcessStartInfo(path){UseShellExecute=true});
         else Warn("请完整解压程序，帮助文件在 assets/操作指南.html");
     }
+    internal void ExportPng(Layout t,Values values,string suffix)
+    {
+        try
+        {
+            var path=SaveAs(t.Title+suffix,"600 dpi 单色 PNG","png");
+            if(path==null)return;
+            PngOutput.Write(t,values,path);
+            Tell("PNG 已导出  ·  "+path);
+        }
+        catch(Exception ex){Warn(ex.Message);}
+    }
+    // Kept for subsequent native-format work. No V2.0 UI command invokes this.
     internal async Task ExportBtw(Layout t,Scan? row)
     {
         bool generic=row==null;
@@ -139,19 +152,11 @@ public partial class DeskWindow : Window
         }
         catch(Exception e){Warn(e.Message);}
     }
-    internal async Task NewFromPhoto(string? file=null,Scan? existing=null)
+    internal void ShowNew(string? file=null)
     {
         if(!Leave())return;
-        file??=Photos(false).FirstOrDefault();if(file==null)return;
-        var dialog=new SizeDialog(existing?.Width??Work.Active.Width,existing?.Height??Work.Active.Height){Owner=this};
-        if(dialog.ShowDialog()!=true)return;
-        await Busy("从照片建立模板","定位纸边、校正透视并识别条码和文字…",async token=>
-        {
-            var s=await Task.Run(()=>Analyzer.Read(file,dialog.UseKnown?Library.Templates:[],null,dialog.LabelW,dialog.LabelH,token:token),token);
-            var draft=await Task.Run(()=>Designer.Draft(s,Library.Templates,dialog.UseKnown));
-            Navigate(Editor,NavEdit,"橙色虚线表示待核对对象。调整纸边后会重新识别并生成初稿。");
-            Editor.Open(draft,s,true,dialog.UseKnown);
-        },true);
+        Navigate(Maker,NavEdit,"制作模板  ·  选择一张样图和实际尺寸  ·  Ctrl + O 打开套用队列");
+        Maker.Choose(file);
     }
     async void OnFiles(object sender,DragEventArgs e)
     {
@@ -160,7 +165,12 @@ public partial class DeskWindow : Window
         {
             ShowShelf();if(PageHost.Content==Shelf)foreach(var p in paths)Shelf.Import(p);
         }
-        else if(PageHost.Content==Editor && paths.Length==1)await NewFromPhoto(paths[0]);
+        else if(PageHost.Content==Maker)
+        {
+            if(paths.Length!=1){Tell("一次只可用一张样图制作模板。");return;}
+            Maker.Choose(paths[0]);
+        }
+        else if(PageHost.Content==Editor)Tell("要更换制模样图，请点击「新建模板」。套用照片请到「套用模板」。");
         else {ShowWork();if(PageHost.Content==Work)await Work.LoadPhotos(paths);}
     }
     async void HotKey(object sender,KeyEventArgs e)
@@ -171,7 +181,7 @@ public partial class DeskWindow : Window
         if(e.Key==Key.O){ShowWork();if(PageHost.Content==Work)await Work.LoadPhotos(Photos(true));}
         else if(e.Key==Key.P&&PageHost.Content==Work)await Work.Print(false);
         else if(e.Key==Key.S&&PageHost.Content==Editor)Editor.Save(false);
-        else if(e.Key==Key.N)await NewFromPhoto();
+        else if(e.Key==Key.N)ShowNew();
         else return;
         e.Handled=true;
     }

@@ -52,14 +52,18 @@ public sealed class Library
             if(p==null || p.Content==null || p.Name==null || p.Font==null||p.Prefix==null || p.Name.Length>160||p.Font.Length>120||p.Content.Length>1500 ||p.Prefix.Length>100||
                !Enum.IsDefined(p.Kind)||p.X is < -10 or >120||p.Y is < -10 or >315||p.W is <=0 or >120||p.H is <=0 or >310||
                p.TextMm is <.4 or >50||p.Dots is <1 or >64||p.Stroke is <=0 or >5)throw new InvalidDataException("模板中的对象数据超出范围");
+            if(p.RasterModuleDots is double pitch&&(p.Kind is not (Kind.Code128 or Kind.Ean13)||
+               pitch is <3.5 or >64||Math.Abs(pitch-p.Dots)>.5))
+                throw new InvalidDataException(p.Name+" 条码模块宽度无效");
             string literal=Fields.Tokens.Replace(p.Content,"");
-            if(Math.Abs(p.CaptionX)>25||p.CaptionY is < -.1 or >25||
+            if(p.Panel is {} panel&&new[]{panel.Left,panel.Top,panel.Right,panel.Bottom}.Any(a=>a is <0 or >300)||
+               p.RasterCaptionInsetMm is < -25 or >25||Math.Abs(p.CaptionX)>25||p.CaptionY is < -.1 or >25||
                p.NativeFit is {} fit&&(Math.Abs(fit.X)>1||Math.Abs(fit.Y)>1||Math.Abs(fit.Size)>.2))
                 throw new InvalidDataException(p.Name+" 文字微调超出范围");
             if(literal.IndexOfAny(['{','}'])>=0)
                 throw new InvalidDataException(p.Name+" 包含无效绑定，字段名应以英文字母开头，只包含字母、数字及下划线。");
-            if(Regex.IsMatch(literal,@"(?<![0-9])[0-9]{15}(?![0-9])")||
-               p.Kind==Kind.Code128&&!p.Keys().Any()&&Regex.IsMatch(Fields.Normal(p.Prefix),@"^(?:IMEI[12]?|S/?N|MEID)$"))
+            if(Regex.IsMatch(literal,@"(?<![0-9])(?:[0-9]{15}|[0-9]{32})(?![0-9])")||
+               p.Kind==Kind.Code128&&!p.Keys().Any()&&Regex.IsMatch(Fields.Normal(p.Prefix),@"^(?:IMEI[12]?|S/?N|MEID|EID)$"))
                 throw new InvalidDataException(p.Name+" 含固定单机号码，请改为绑定字段。");
             if(p.Kind==Kind.Image)
             {
@@ -77,7 +81,7 @@ public sealed class Library
         if(source==null)return;
         var labels=t.Elements.SelectMany(p=>new[]{p.Content,p.Prefix,p.Name}).Concat(t.Match.Values).Append(t.Title)
             .Select(Fields.Normal).ToArray();
-        var identifiers=source.Values.Where(v=>v.Key is "imei1" or "imei2" or "sn" or "meid").Select(v=>v.Value)
+        var identifiers=source.Values.Where(v=>v.Key is "imei1" or "imei2" or "sn" or "meid" or "eid").Select(v=>v.Value)
             .Concat(source.Codes.Where(b=>b.Type=="Code128").Select(b=>b.Text));
         foreach(var value in identifiers.Select(Fields.Normal).Where(s=>s.Length>=6).Distinct())
             if(labels.Any(text=>text.Contains(value,StringComparison.Ordinal)))

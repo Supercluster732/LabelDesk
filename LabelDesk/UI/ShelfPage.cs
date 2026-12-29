@@ -16,7 +16,7 @@ public sealed class ShelfPage:UserControl
         DockPanel root=new(){Margin=new(22,0,22,16)};
         var bar=new DockPanel{Height=76};
         var heading=Ui.Text("模板库","H");heading.FontSize=23;
-        bar.Dock(Ui.Row(Ui.Button("导入模板包",(_,_)=>Pick()),Ui.Button("照片制模",async (_,_)=>await desk.NewFromPhoto(),"Primary")),Dock.Right);
+        bar.Dock(Ui.Row(Ui.Button("导入模板包",(_,_)=>Pick()),Ui.Button("制作新模板",(_,_)=>desk.ShowNew(),"Primary")),Dock.Right);
         bar.Children.Add(heading);root.Dock(bar,Dock.Top);
         var section=new Border{Padding=new(17,13,17,16)}.Use("Card");
         var panel=new DockPanel();
@@ -44,7 +44,7 @@ public sealed class ShelfPage:UserControl
             dock.Dock(picture,Dock.Left);
             var right=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             var title=Ui.Text(t.Title,"H");title.TextTrimming=TextTrimming.CharacterEllipsis;
-            var info=Ui.Text($"v{t.Revision}    ·    {t.Size}    ·    {t.Elements.Count} 个对象    ·    {(t.Approved?"已审核":"草稿")}","MutedText");
+            var info=Ui.Text($"v{t.Revision}    ·    {t.Size}    ·    {t.Elements.Count} 个对象    ·    {(t.Approved?"已审核，可套用":"草稿，编辑并审核后可套用")}","MutedText");
             info.Margin=new(0,6,0,8);
             right.Children.Add(title);right.Children.Add(info);
             right.Children.Add(Ui.Text(string.Join("   /   ",t.Match.Where(p=>p.Key is "model" or "color" or "capacity" or "ean").Select(p=>p.Value)),"MutedText"));
@@ -53,10 +53,11 @@ public sealed class ShelfPage:UserControl
             {
                 var b=Ui.Button(label,action,style);b.Margin=new(0,2,7,2);b.IsEnabled=allowed;actions.Children.Add(b);
             }
-            Add("使用",(_,_)=>{desk.ShowWork();desk.Work.Use(t);},t.Approved,"Primary");
+            Add("用于新导入",(_,_)=>{desk.ShowWork();desk.Work.Use(t);},t.Approved,"Primary");
+            if(desk.Work.Current!=null)Add("套用到当前照片",async (_,_)=>{desk.ShowWork();await desk.Work.Reprocess(template:t);},t.Approved);
             Add("编辑",(_,_)=>desk.ShowEditor(t));
             Add("导出模板包",(_,_)=>desk.ExportPackage(t));
-            Add("通用 BTW",async (_,_)=>await desk.ExportBtw(t,null),t.Approved);
+            Add("示例 PNG",(_,_)=>desk.ExportPng(t,t.Sample(),"_TEST"));
             Add("历史版本",(sender,_)=>History((Button)sender,t),true,"Flat");
             right.Children.Add(actions);dock.Children.Add(right);
             var border=new Border{Margin=new(0,0,8,12),Padding=new(15),Child=dock}.Use("Card");

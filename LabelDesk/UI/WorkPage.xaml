@@ -3,13 +3,13 @@
    <Grid.RowDefinitions><RowDefinition Height="76"/><RowDefinition/><RowDefinition Height="16"/></Grid.RowDefinitions>
    <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-       <Button Click="NewClick" Margin="0,0,10,0"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/><TextBlock Text="照片制模"/></StackPanel></Button>
-       <Button Click="ImportClick" Style="{StaticResource Primary}" Padding="18,9" ToolTip="可选多张照片，每张对应一台手机  Ctrl + O"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;"/><TextBlock Text="导入照片"/></StackPanel></Button>
+       <TextBlock Text="新照片使用" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/>
+       <ComboBox x:Name="ImportPicker" Width="239" VerticalAlignment="Center" SelectionChanged="ImportTemplateChanged" ToolTip="只影响接下来导入的照片，已加入队列的记录不会改变"/>
+       <Button Click="ImportClick" Style="{StaticResource Primary}" Padding="16,9" Margin="10,0,0,0" ToolTip="导入到套用队列，可多选  Ctrl + O"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;"/><TextBlock Text="导入照片"/></StackPanel></Button>
      </StackPanel>
-     <StackPanel Orientation="Horizontal">
-       <TextBlock Text="标签工作台" FontSize="23" FontWeight="SemiBold"/>
-       <Border Background="#E0E8ED" Height="18" Width="1" Margin="17,0"/>
-       <TextBlock x:Name="HeaderNote" Text="手机包装盒" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+     <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+       <TextBlock Text="套用模板" FontSize="23" FontWeight="SemiBold"/>
+       <TextBlock x:Name="HeaderNote" Margin="0,4,0,0" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis"/>
      </StackPanel>
    </DockPanel>
    <Grid Grid.Row="1">
@@ -19,22 +19,33 @@
       <Border Style="{StaticResource Card}">
        <Grid>
         <Grid.RowDefinitions><RowDefinition Height="55"/><RowDefinition/><RowDefinition Height="42"/></Grid.RowDefinitions>
-        <DockPanel Margin="15,0">
+        <TextBlock x:Name="PreviewTitle" Margin="17,0" Style="{StaticResource H}" TextTrimming="CharacterEllipsis"/>
+        <DockPanel x:Name="RowTools" Margin="15,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button x:Name="Compare" Style="{StaticResource Small}" Click="ToggleView" Content="对照原图" Margin="8,0,6,0" ToolTip="切换为校正后的照片"/>
-            <Button Style="{StaticResource Tool}" Click="EditLayout" Content="&#xE70F;" ToolTip="编辑当前模板"/>
+            <Button x:Name="CropButton" Style="{StaticResource Small}" Click="AdjustCorners" Content="校正四角" Margin="8,0,6,0" ToolTip="只修正本张照片的范围和角度，保留当前模板"/>
+            <Button x:Name="Compare" Style="{StaticResource Small}" Click="ToggleView" Content="对照原图" ToolTip="切换为校正后的照片"/>
           </StackPanel>
-          <TextBlock Text="模板" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/>
-          <ComboBox x:Name="TemplatePicker" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="TemplatePicked" ToolTip="自动匹配后也可手动选择"/>
+          <TextBlock Text="本张模板" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/>
+          <Grid>
+            <ComboBox x:Name="TemplatePicker" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="TemplatePicked" ToolTip="只更换当前照片使用的模板，保留手调四角"/>
+            <TextBlock x:Name="Missing" Text="请选择已有模板" Foreground="{StaticResource Amber}" Margin="10,0,24,0" IsHitTestVisible="False"/>
+          </Grid>
         </DockPanel>
         <Grid Grid.Row="1">
          <local:Stage x:Name="Board" RenderOptions.BitmapScalingMode="Fant"/>
+         <Border x:Name="EmptyPreview" Background="#F5F9FA" CornerRadius="7" Margin="15,0" BorderThickness="1" BorderBrush="#D5E3E6" Cursor="Hand" MouseLeftButtonUp="EmptyClick">
+           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+             <TextBlock Text="&#xEB9F;" FontSize="36" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
+             <TextBlock Text="拖入照片，或点击选择" Margin="0,14,0,7" HorizontalAlignment="Center" Style="{StaticResource H}"/>
+             <TextBlock Text="仅套用已有模板   ·   支持多张照片" Style="{StaticResource MutedText}" HorizontalAlignment="Center"/>
+           </StackPanel>
+         </Border>
          <Border x:Name="DemoTag" CornerRadius="5" Background="#EBFDFDFD" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" Padding="9,4" IsHitTestVisible="False">
            <TextBlock Text="示例预览" Foreground="{StaticResource Muted}" FontSize="12"/>
          </Border>
         </Grid>
         <DockPanel Grid.Row="2" Margin="14,0">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel x:Name="ZoomTools" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Style="{StaticResource Tool}" Content="&#xE738;" Click="ZoomOut" ToolTip="缩小"/>
             <Button Style="{StaticResource Flat}" x:Name="ZoomLabel" Width="56" Click="ActualZoom" ToolTip="原始像素 1:1" Padding="0" Content="100%"/>
             <Button Style="{StaticResource Tool}" Content="&#xE710;" Click="ZoomIn" ToolTip="放大"/>
@@ -79,18 +90,15 @@
               </Grid>
            </DataTemplate></ListBox.ItemTemplate>
          </ListBox>
-         <Border Grid.Row="1" x:Name="EmptyList" CornerRadius="7" Background="#F5F9FA" BorderBrush="#D5E3E6" BorderThickness="1" MouseLeftButtonUp="EmptyClick" Cursor="Hand">
+         <Border Grid.Row="1" x:Name="EmptyList" CornerRadius="7" Background="#F6F8F9">
             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
-              <TextBlock Text="&#xEB9F;" FontSize="23" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Accent}" Margin="0,0,13,0"/>
-              <TextBlock Text="拖入包装盒照片，或" Foreground="{StaticResource Muted}"/>
-              <TextBlock Text="选择照片" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
-              <TextBlock Text="    ·    一图一机，可多选" Foreground="{StaticResource Muted}" FontSize="12"/>
+              <TextBlock Text="导入后可在这里切换照片，每张单独核对。" Style="{StaticResource MutedText}"/>
             </StackPanel>
          </Border>
          <DockPanel Grid.Row="2" LastChildFill="False" Margin="0,6,0,0">
            <Button x:Name="Batch" DockPanel.Dock="Right" Style="{StaticResource Primary}" Padding="14,5" Click="BatchClick" Content="批量打印"/>
            <Button x:Name="Problems" DockPanel.Dock="Left" Style="{StaticResource Flat}" Content="只看待处理" Click="OnlyIssues"/>
-           <Button DockPanel.Dock="Left" x:Name="RedoButton" Click="Redo" Content="重新识别" Style="{StaticResource Flat}"/>
+           <Button DockPanel.Dock="Left" x:Name="RedoButton" Click="Redo" Content="重新识别" ToolTip="保留本张模板和手动校正的四角，重新读取字段" Style="{StaticResource Flat}"/>
          </DockPanel>
         </Grid>
       </Border>
@@ -105,7 +113,7 @@
           <TextBlock Text="信息核对" Style="{StaticResource H}"/>
         </DockPanel>
         <Border Grid.Row="1" x:Name="Notice" Background="#F0F6F8" Margin="16,0,16,8" Padding="11,9" CornerRadius="6">
-          <ScrollViewer MaxHeight="70" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer x:Name="NoticeScroll" MaxHeight="86" VerticalScrollBarVisibility="Auto">
             <TextBlock x:Name="Message" Style="{StaticResource MutedText}" TextWrapping="Wrap" LineHeight="19"/>
           </ScrollViewer>
         </Border>
@@ -115,17 +123,27 @@
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="16,0,10,0" x:Name="FieldScroll">
            <StackPanel x:Name="FieldsPanel" Margin="0,0,6,9"/>
         </ScrollViewer>
+        <ScrollViewer Grid.Row="3" x:Name="Intro" VerticalScrollBarVisibility="Auto" Padding="18,12,18,10">
+         <StackPanel>
+           <TextBlock Text="01    导入同版式的照片" FontWeight="SemiBold" FontSize="14"/>
+           <TextBlock Text="一张照片对应一台手机。选定模板后，整批照片都用这个版式。" Style="{StaticResource MutedText}" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,18"/>
+           <TextBlock Text="02    对照照片检查内容" FontWeight="SemiBold" FontSize="14"/>
+           <TextBlock Text="纸边不准时点击「校正四角」。点选字段可以放大查看原文。" Style="{StaticResource MutedText}" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,18"/>
+           <TextBlock Text="03    导出单机 PNG" FontWeight="SemiBold" FontSize="14"/>
+           <TextBlock Text="处理完提示后，导出当前照片对应的标签。需要新版式时，从左侧「制作模板」开始。" Style="{StaticResource MutedText}" TextWrapping="Wrap" LineHeight="19" Margin="0,6,0,0"/>
+         </StackPanel>
+        </ScrollViewer>
         <Border Grid.Row="4" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,11,14,14">
          <StackPanel>
-           <DockPanel x:Name="FixRow" Margin="0,0,0,9">
-             <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="确认核对" ToolTip="确认照片中的信息并重新验证" Click="ConfirmClick"/>
-             <StackPanel Orientation="Horizontal"><Button Click="AdjustCorners" Content="校正四角" Style="{StaticResource Flat}"/><Button Content="换图" Click="ReplaceClick" Style="{StaticResource Flat}"/></StackPanel>
+           <DockPanel x:Name="FixRow" Margin="0,0,0,9" LastChildFill="False">
+             <Button x:Name="ConfirmButton" DockPanel.Dock="Right" Style="{StaticResource Small}" Content="已核对信息" ToolTip="确认已对照实物，重新验证条码和字段" Click="ConfirmClick"/>
+             <Button DockPanel.Dock="Left" Content="更换照片" Click="ReplaceClick" Style="{StaticResource Flat}" ToolTip="替换本张照片，沿用本张模板并重新定位四角"/>
            </DockPanel>
            <Grid>
              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition Width="1.25*"/></Grid.ColumnDefinitions>
-             <Button x:Name="PngButton" Content="导出 PNG" Padding="4,8" Click="SavePng" ToolTip="按打印点阵导出 PNG"/>
-             <Button x:Name="BtwButton" Content="导出 BTW" Grid.Column="2" Padding="4,8" Click="SaveBtw"/>
-             <Button x:Name="OneButton" Grid.Column="4" Style="{StaticResource Primary}" Padding="5,8" Click="PrintClick"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE749;" Style="{StaticResource Glyph}"/><TextBlock Text="打印"/></StackPanel></Button>
+             <Button x:Name="PngButton" Content="导出 PNG  ·  600 dpi" Style="{StaticResource Primary}" Grid.ColumnSpan="3" Padding="4,8" Click="SavePng" ToolTip="按打印点阵导出 PNG"/>
+             <Button x:Name="BtwButton" Visibility="Collapsed" Content="导出 BTW" Grid.Column="2" Padding="4,8" Click="SaveBtw"/>
+             <Button x:Name="OneButton" Grid.Column="4" Padding="5,8" Click="PrintClick"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE749;" Style="{StaticResource Glyph}"/><TextBlock Text="打印"/></StackPanel></Button>
            </Grid>
          </StackPanel>
         </Border>

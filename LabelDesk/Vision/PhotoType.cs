@@ -26,6 +26,59 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
         using var patch=new Mat(mask,rect);
         var r=Cv2.BoundingRect(patch);
         if(r.Width<2||r.Height<2)return region;
+        if(expand&&rect.Width>rect.Height*2.4&&rect.Height>=10)
+        {
+            // OCR boxes can overlap a neighbouring code, scratches or ink
+            // below the sticker. Isolate the run containing the text body.
+            using var rows=new Mat();
+            Cv2.Reduce(patch,rows,ReduceDimension.Column,ReduceTypes.Avg,MatType.CV_32F);
+            rows.GetArray(out float[] d);
+            int h=d.Length,centre=h/2,lo=centre,hi=centre;
+            double cutoff=Math.Clamp(d[(h/4)..(3*h/4)].Average()*.14,4,19);
+            while(lo>0&&d[lo-1]>=cutoff)lo--;
+            while(hi+1<h&&d[hi+1]>=cutoff)hi++;
+            if(hi-lo>=h*.28)
+            {
+                // Keep thin ascenders and descenders but stop at an empty row.
+                if(lo>0&&d[lo-1]>1)lo--;
+                if(hi+1<h&&d[hi+1]>1)hi++;
+                using var strip=new Mat(patch,new Rect(0,lo,patch.Width,hi-lo+1));
+                var core=Cv2.BoundingRect(strip);
+                if(core.Width>=r.Width*.65&&core.Height>=5)
+                    r=new Rect(core.X,lo+core.Y,core.Width,core.Height);
+            }
+        }
+        if(expand&&rect.Width>rect.Height*2.4&&r.Height>=10)
+        {
+            // Ignore clipped strokes from the previous field and pen marks
+            // extending sideways from the baseline.
+            using var body=new Mat(patch,new Rect(r.X,r.Y,r.Width,(int)Math.Ceiling(r.Height*.68)));
+            using var profile=new Mat();
+            Cv2.Reduce(body,profile,ReduceDimension.Row,ReduceTypes.Avg,MatType.CV_32F);
+            profile.GetArray(out float[] a);
+            int start=Array.FindIndex(a,x=>x>25),end=Array.FindLastIndex(a,x=>x>25);
+            if(start>=0&&end-start>r.Width*.52)
+            {
+                int t=start;
+                for(int x=start+1;x<=end;x++)
+                {
+                    if(a[x]<12)continue;
+                    if(x-t>r.Height*.70)
+                    {
+                        if(t-start<r.Height*.62&&t-start<r.Width*.17)start=x;
+                        if(end-x<r.Height*.62&&end-x<r.Width*.17){end=t;break;}
+                    }
+                    t=x;
+                }
+                int l=start>r.Height*.18?start:0,u=r.Width-end>r.Height*.18+1?end+1:r.Width;
+                if(u-l>=r.Width*.5&&(l>0||u<r.Width))
+                {
+                    using var narrowed=new Mat(patch,new Rect(r.X+l,r.Y,u-l,r.Height));
+                    var fresh=Cv2.BoundingRect(narrowed);
+                    r=new(r.X+l+fresh.X,r.Y+fresh.Y,fresh.Width,fresh.Height);
+                }
+            }
+        }
         return MarkOf(new(rect.X+r.X,rect.Y+r.Y,r.Width,r.Height));
     }
     public Mark Bars(Mark detected)
@@ -127,16 +180,17 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
         font.MeasureText(text,out var bbox);
         if(bbox.Width<1||bbox.Height<1)return 1.75;
         double byWidth=r.W*120/bbox.Width,byHeight=r.H*120/bbox.Height;
-        return Mm(Math.Clamp(byWidth,Math.Max(.5,byHeight*.8),Math.Max(.6,byHeight*1.24)));
+        double low=text.Length>=10?.50:.73;
+        return Mm(Math.Clamp(byWidth,Math.Max(.5,byHeight*low),Math.Max(.6,byHeight*1.24)));
     }
     // Compare what a 600-dpi printer would actually draw to the corresponding
     // photographic line. The detector provides a search window, not the final
     // baseline or font size. No anisotropic scaling is used for fitting.
-    public void FitLine(Element e,string text,Mark ink)
+    public double FitLine(Element e,string text,Mark ink)
     {
-        if(text.Length is 0 or >110||ink.H is <.55 or >10||ink.W<.5)return;
+        if(text.Length is 0 or >110||ink.H is <.55 or >10||ink.W<.5)return 0;
         var area=Pixels(ink.Expand(Math.Max(.48,ink.W*.035),.35));
-        if(area.Width<4||area.Height<4)return;
+        if(area.Width<4||area.Height<4)return 0;
         using var src=new Mat(gray,area);
         double kx=Render.Scale/sx,ky=Render.Scale/sy;
         using var target=src.Resize(new Size((int)Math.Round(area.Width*kx),(int)Math.Round(area.Height*ky)),0,0,InterpolationFlags.Cubic);
@@ -166,7 +220,7 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
             best=fit;
             hit=(em,area.X/sx+Render.Mm(pos.X+2),area.Y/sy+Render.Mm(pos.Y+2),Render.Mm(w),Render.Mm(h));
         }
-        if(best<.65){e.NeedsReview=true;return;}
+        if(best<.65){e.NeedsReview=true;return best;}
         if(best<.80)e.NeedsReview=true;
         e.TextMm=hit.em;
         if(e.Barcode)
@@ -181,6 +235,7 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
             e.Y=Mm(Math.Max(.02,hit.y+(hit.h-e.H)*.5));
             e.W=Mm(Math.Min(width-e.X,Math.Max(hit.w+.2,Render.TextWidth(text,e)+.12)));
         }
+        return best;
     }
     // A Chinese field title and a long Latin value often have different
     // baselines. Locate the gap just after the colon in the actual ink, then
@@ -267,7 +322,7 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
     {
         var ink=Ink(line.Region);
         string raw=line.Text.Trim().Normalize(NormalizationForm.FormKC);
-        if(raw.Length<2||line.Region.H>4){yield return line;yield break;}
+        if(raw.Length<2||line.Region.H>4||PhotoText.Fixed(raw)||Analyzer.Key(raw) is "standard" or "capacity"||raw.Contains(" ")&&Analyzer.Key(raw)=="name"){yield return line;yield break;}
         if(Regex.IsMatch(raw,@"[\u3400-\u9fff]\.www\.",RegexOptions.IgnoreCase))
         {
             var corrected=Regex.Replace(raw,@"(?<=[\u3400-\u9fff])\.(?=www\.)",":",RegexOptions.IgnoreCase);
@@ -293,20 +348,30 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
                 restored=restored.Insert(g.pos," ");
         }
         if(restored!=raw&&!raw.Contains("://")&&Similarity(restored,Face(raw),ink)>.02+Similarity(raw,Face(raw),ink))raw=restored;
-        yield return new(raw,line.Score,line.Region);
+        yield return line with{Text=raw};
     }
     // Verify both printed characters separately. Recognizing just the top glyph
     // of a vertical mark must not turn it into a large single-character title.
     public List<TextLine> Certificate(Mark frame)
     {
         var lines=new List<TextLine>();
-        foreach(var (glyph,top) in new[]{("合",.242),("格",.44)})
+        foreach(var (glyph,cy) in new[]{("合",.337),("格",.548)})
         {
-            var r=Ink(new Mark(frame.X+.41*frame.W,frame.Y+frame.H*top,frame.W*.18,frame.H*.19),false);
-            if(r.W<.4||r.H<.4)return [];
-            var confidence=Similarity(glyph,Chinese,r);
-            if(confidence<.55)return [];
-            lines.Add(new TextLine(glyph,confidence>.78?.96:.84,r));
+            double best=0;
+            Mark? hit=null;
+            foreach(double size in new[]{.17,.196,.218})
+            foreach(double dx in new[]{0,-.018,.018})
+            foreach(double dy in new[]{0,-.03,.03})
+            {
+                var r=Ink(new Mark(frame.CX+frame.W*(dx-size/2),frame.Y+frame.H*(cy+dy-size/2),
+                    frame.W*size,frame.H*size),false);
+                if(r.W<frame.W*.11||r.H<frame.H*.11)continue;
+                double confidence=Similarity(glyph,Chinese,r);
+                if(confidence<=best)continue;
+                best=confidence;hit=r;
+            }
+            if(hit==null||best<.50)return [];
+            lines.Add(new TextLine(glyph,best>.78?.96:.84,hit));
         }
         return lines;
     }

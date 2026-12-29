@@ -38,7 +38,7 @@ public static class Geometry
     }
     public static Point2f[] Points(double[] corners,Mat photo)=>Enumerable.Range(0,4)
         .Select(i=>new Point2f((float)(corners[i*2]*(photo.Width-1)),(float)(corners[i*2+1]*(photo.Height-1)))).ToArray();
-    public static double[] Find(Mat gray,List<ReadCode> codes,double aspect,out bool detected)
+    public static double[] Find(Mat gray,List<ReadCode> codes,double aspect,out bool detected,double width=0)
     {
         int w=gray.Width,h=gray.Height;
         using var smooth=gray.GaussianBlur(new Size(5,5),1.3);
@@ -76,20 +76,31 @@ public static class Geometry
             }
         }
         detected=corners!=null;
-        if(corners!=null)return corners.SelectMany(p=>new[]{Math.Clamp((double)p.X/(w-1),0,1),Math.Clamp((double)p.Y/(h-1),0,1)}).ToArray();
-        if(codes.Count>=2)
+        if(StickerGeometry.Find(gray,codes,aspect) is {} sticker)
         {
-            double minX=codes.Min(b=>b.Region.X),minY=codes.Min(b=>b.Region.Y);
-            double span=codes.Max(b=>b.Region.X+b.Region.W)-minX;
-            if(span>w*.28 && span<.975*w)
+            // A distinct inner seam can displace an outer box contour.
+            // For nearly coincident edges, keep the precise closed contour.
+            if(corners==null||Cv2.ContourArea(Points(sticker,gray))<.90*Cv2.ContourArea(corners))
             {
-                var pw=Math.Min(w,span/.935);
-                double x=Math.Max(0,minX-pw*.032),y=Math.Max(0,minY-pw/aspect*.04);
-                double u=Math.Min(1,(x+pw)/w),v=Math.Min(1,(y+pw/aspect)/h);
-                return [x/w,y/h,u,y/h,u,v,x/w,v];
+                detected=true;
+                return sticker;
             }
         }
-        return Full;
+        if(corners!=null)
+        {
+            // A closed rectangle may be the outside of the box. Prefer an
+            // inner seam only if it has independent edge and barcode support.
+            if(codes.Count>=3)
+            {
+                double span=codes.Max(p=>p.Region.X+p.Region.W)-codes.Min(p=>p.Region.X);
+                if(span<.79*corners[0].DistanceTo(corners[1]) &&
+                   BarGeometry.Find(gray,codes,aspect,out bool inner,width) is {} inside&&inner)
+                    return inside;
+            }
+            return corners.SelectMany(p=>new[]{Math.Clamp((double)p.X/(w-1),0,1),Math.Clamp((double)p.Y/(h-1),0,1)}).ToArray();
+        }
+        if(Math.Abs((double)w/h/aspect-1)<.015)return Full;
+        return BarGeometry.Find(gray,codes,aspect,out detected,width)??Full;
     }
     private static Point[] Refit(Point[] contour,Point[] quad)
     {

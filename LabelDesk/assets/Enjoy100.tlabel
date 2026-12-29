@@ -1,7 +1,7 @@
 {
   "Schema": 1,
   "Id": "29ab41bad47349279106d37fc9150522",
-  "Revision": 4,
+  "Revision": 5,
   "Title": "华为畅享 100 Pro Max",
   "Width": 75,
   "Height": 50,
@@ -39,6 +39,7 @@
       "Dots": 4,
       "Caption": true,
       "CaptionX": 0.34,
+      "RasterCaptionInsetMm": 0.167,
       "CaptionY": -0.03,
       "NativeFit": {
         "X": -0.21,
@@ -69,6 +70,7 @@
       "Dots": 4,
       "Caption": true,
       "CaptionX": 0.28,
+      "RasterCaptionInsetMm": 0.167,
       "CaptionY": -0.01,
       "NativeFit": {
         "X": -0.05,
@@ -99,6 +101,7 @@
       "Dots": 4,
       "Caption": true,
       "CaptionX": 0.4,
+      "RasterCaptionInsetMm": 0.167,
       "CaptionY": -0.05,
       "NativeFit": {
         "X": -0.18,

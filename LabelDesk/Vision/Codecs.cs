@@ -6,11 +6,11 @@ namespace LabelDesk.Vision;
 
 public static class Codecs
 {
-    // A symbol's width is an integer number of printer dots per module, never an interpolated image.
-    public static BitMatrix Encode(Kind kind,string text)
+    // Return the exact module pattern. Render quantises each edge at print resolution.
+    public static BitMatrix Encode(Kind kind,string text,bool compact=false)
     {
         Dictionary<EncodeHintType,object> settings=new(){{EncodeHintType.MARGIN,0}};
-        if(kind==Kind.Code128)settings[EncodeHintType.FORCE_CODE_SET]="B";
+        if(kind==Kind.Code128&&!compact)settings[EncodeHintType.FORCE_CODE_SET]="B";
         if(kind==Kind.Qr)settings[EncodeHintType.CHARACTER_SET]="UTF-8";
         var type=kind switch {Kind.Ean13=>BarcodeFormat.EAN_13,Kind.Qr=>BarcodeFormat.QR_CODE,_=>BarcodeFormat.CODE_128};
         return new MultiFormatWriter().encode(text,type,1,1,settings);
@@ -62,6 +62,7 @@ public static class Codecs
         Cv2.Sobel(gray,gy,MatType.CV_16S,0,1);
         Cv2.ConvertScaleAbs(gx,gx);Cv2.ConvertScaleAbs(gy,gy);
         Cv2.Subtract(gx,gy,grad);
+        using var unblurred=grad.Clone();
         Cv2.Blur(grad,grad,new Size(7*unit,3*unit));
         Cv2.Threshold(grad,binary,62,255,ThresholdTypes.Binary);
         using var kw=Cv2.GetStructuringElement(MorphShapes.Rect,new Size(14*unit,3*unit));
@@ -70,9 +71,22 @@ public static class Codecs
         Cv2.MorphologyEx(binary,binary,MorphTypes.Open,kh);
         Cv2.FindContours(binary,out Point[][] cc,out _,RetrievalModes.External,ContourApproximationModes.ApproxSimple);
         List<ReadCode> hits=[];
-        foreach(var c in cc.OrderByDescending(c=>Cv2.ContourArea(c)).Take(36))
+        var bands=cc.OrderByDescending(c=>Cv2.ContourArea(c)).Take(36).Select(Cv2.BoundingRect).ToList();
+        // On clean high-resolution labels, long EAN bars can break up into
+        // tall strips when the blurred gradient misses wide modules. Join
+        // the unblurred strokes and decode the complete band as a fallback.
+        if(bands.Count(b=>b.Height>50*unit&&b.Width<b.Height)>=3)
         {
-            var b=Cv2.BoundingRect(c);
+            Cv2.Threshold(unblurred,binary,100,255,ThresholdTypes.Binary);
+            using var bridge=Cv2.GetStructuringElement(MorphShapes.Rect,new Size(36*unit,3*unit));
+            using var tall=Cv2.GetStructuringElement(MorphShapes.Rect,new Size(3*unit,22*unit));
+            Cv2.MorphologyEx(binary,binary,MorphTypes.Close,bridge);
+            Cv2.MorphologyEx(binary,binary,MorphTypes.Open,tall);
+            Cv2.FindContours(binary,out Point[][] joined,out _,RetrievalModes.External,ContourApproximationModes.ApproxSimple);
+            bands.AddRange(joined.Select(Cv2.BoundingRect).Where(b=>b.Height>50*unit&&b.Width>1.22*b.Height).OrderByDescending(b=>b.Width).Take(8));
+        }
+        foreach(var b in bands.SelectMany(rect=>SplitSymbols(unblurred,rect,unit)))
+        {
             if(b.Width<60||b.Height<9||b.Width<b.Height*1.22||b.Width>45*b.Height)continue;
             int margin=Math.Max(15,b.Width/10);
             Rect crop=Geometry.Clip(new(b.X-margin,b.Y,b.Width+2*margin,b.Height),gray);
@@ -81,12 +95,42 @@ public static class Codecs
             using Mat padded=new();
             Cv2.CopyMakeBorder(src,padded,0,0,18,18,BorderTypes.Constant,Scalar.All(255));
             var result=Decode(padded);
+            using var reversed=new Mat();
+            if(result==null&&Cv2.Mean(src).Val0<145)
+            {
+                Cv2.BitwiseNot(src,reversed);
+                Cv2.CopyMakeBorder(reversed,padded,0,0,18,18,BorderTypes.Constant,Scalar.White);
+                result=Decode(padded);
+            }
             if(result==null)continue;
             var (type,text)=From(result);
-            var ink=Refine(src, b.X-crop.X, b.Width);
+            if(hits.Any(hit=>hit.Text==text&&Math.Abs(hit.Region.CY-(b.Y+b.Height*.5))<b.Height*.5&&
+                Math.Abs(hit.Region.CX-(b.X+b.Width*.5))<b.Width*.5))continue;
+            var ink=Refine(reversed.Empty()?src:reversed,b.X-crop.X,b.Width);
             hits.Add(new(type,text,new(crop.X+ink.X,b.Y,ink.Width,b.Height)));
         }
         return hits.OrderBy(h=>h.Region.CY).ToList();
+    }
+    // A panel edge in the quiet gap can connect the two neighbouring
+    // symbols during morphology. Split at long intervals without bar edges.
+    static IEnumerable<Rect> SplitSymbols(Mat gradient,Rect rect,int unit)
+    {
+        if(rect.Width<160||rect.Height<10||rect.Width<rect.Height*3){yield return rect;yield break;}
+        using var band=new Mat(gradient,new Rect(rect.X,rect.Y+rect.Height/3,rect.Width,rect.Height/3));
+        using var columns=new Mat();
+        Cv2.Reduce(band,columns,ReduceDimension.Row,ReduceTypes.Avg,MatType.CV_32F);
+        columns.GetArray(out float[] edge);
+        int low=0;
+        for(int i=0;i<edge.Length;)
+        {
+            if(edge[i]>40){i++;continue;}
+            int pos=i;
+            while(i<edge.Length&&edge[i]<=40)i++;
+            if(i-pos<Math.Max(9*unit,rect.Height*.19)||pos-low<60||edge.Length-i<60)continue;
+            yield return new Rect(rect.X+low,rect.Y,pos-low,rect.Height);
+            low=i;
+        }
+        yield return new Rect(rect.X+low,rect.Y,rect.Width-low,rect.Height);
     }
     // Include QR codes as separate fields on templates that also contain linear numbers.
     public static List<ReadCode> LocateQr(Mat gray)

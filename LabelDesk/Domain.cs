@@ -4,6 +4,7 @@ namespace LabelDesk;
 public enum Kind { Text, Code128, Ean13, Image, Box, Triangle, Qr }
 // Small measured origin and font-size corrections, in mm, for the 2016 GDI renderer.
 public sealed record NativeTextFit(double X,double Y,double Size);
+public sealed record LightPanel(double Left,double Top,double Right,double Bottom);
 public sealed class Element
 {
     public string Name { get; set; } = "文本";
@@ -22,8 +23,18 @@ public sealed class Element
     public bool Frame { get; set; }
     public double Stroke { get; set; } = .16;
     public int Dots { get; set; } = 4;
+    // A measured linear pitch is optional. Legacy templates and QR symbols
+    // use the integer module count as before.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public double? RasterModuleDots { get; set; }
+    [JsonIgnore] public double Pitch => Kind==Kind.Qr?Dots:RasterModuleDots??Dots;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public LightPanel? Panel { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Compact128 { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool MatrixEan { get; set; }
     public bool Caption { get; set; } = true;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public double CaptionX { get; set; }
+    // Signed distance from the first printed bar to the first ink column of the caption.
+    // Null preserves the original raster layout, including for older templates.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public double? RasterCaptionInsetMm { get; set; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public double CaptionY { get; set; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public NativeTextFit? NativeFit { get; set; }
     public string Prefix { get; set; } = "";
@@ -51,6 +62,7 @@ public sealed class Layout
     public int Revision { get; set; } = 1;
     public string Title { get; set; } = "新标签";
     public double Width { get; set; } = 75;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool DarkBackground { get; set; }
     public double Height { get; set; } = 50;
     public int SnLength { get; set; }
     public bool Approved { get; set; }
@@ -81,9 +93,9 @@ public static class Fields
     {
         ["imei1"]="IMEI 1",["sn"]="S/N",["imei2"]="IMEI 2",["ean"]="商品条码",["name"]="品名",["model"]="型号",
         ["capacity"]="容量",["color"]="颜色",["date"]="合格日期",["demo"]="演示标识",["network"]="网络版本",
-        ["cmiit"]="CMIIT ID",["standard"]="执行标准",["meid"]="MEID"
+        ["cmiit"]="CMIIT ID",["standard"]="执行标准",["meid"]="MEID",["eid"]="EID",["processor"]="处理器"
     };
-    public static readonly string[] SpecKeys = ["ean","name","model","capacity","color","network","cmiit","standard"];
+    public static readonly string[] SpecKeys = ["ean","name","model","capacity","color","network","cmiit","standard","processor"];
     public static string Label(string key)=>Titles.GetValueOrDefault(key,key);
     public static int Order(string key)=>Titles.Keys.ToList().IndexOf(key) is int i && i>=0 ? i:99;
     public static string Normal(string value)=>Regex.Replace(value.Normalize(NormalizationForm.FormKC).ToUpperInvariant(),@"[\s·:：,，]","");
@@ -91,7 +103,8 @@ public static class Fields
     {
         ["imei1"]="000000000000018", ["imei2"]="000000000000026", ["sn"]="TEST000000000001", ["ean"]="2000000000008",
         ["name"]="示例手机",["model"]="TEST-01",["capacity"]="256GB",["color"]="示例白",["demo"]="演示样机",
-        ["date"]="2000.01",["network"]="全网通版",["cmiit"]="TEST0000",["standard"]="TEST",["meid"]="00000000000000"
+        ["date"]="2000.01",["network"]="全网通版",["cmiit"]="TEST0000",["standard"]="TEST",["meid"]="00000000000000",
+        ["eid"]=new string('0',32),["processor"]="TEST"
     };
     public static bool Imei(string s)=>Regex.IsMatch(s,@"^[0-9]{15}$") && s.Select((c,i)=>(c-'0')*(1+i%2)).Sum(i=>i/10+i%10)%10==0;
     public static bool Ean(string s)=>Regex.IsMatch(s,@"^[0-9]{13}$") && s.Select((c,i)=>(c-'0')*(1+i%2*2)).Sum()%10==0;
@@ -117,6 +130,7 @@ public static class Fields
             else if (k is "imei1" or "imei2" && !Imei(s)) errors.Add(Label(k)+" 应为 15 位且通过 Luhn 校验");
             else if (k=="sn" && t.SnLength>0 && s.Length!=t.SnLength) errors.Add($"S/N 应为 {t.SnLength} 位");
             else if (k=="ean" && !Ean(s)) errors.Add("EAN-13 长度或校验位错误");
+            else if (k=="eid" && !Regex.IsMatch(s,"^[0-9]{32}$")) errors.Add("EID 应为 32 位数字");
             else if (k=="date" && !ValidDate(s)) errors.Add("请核对日期，如 2026.09");
         }
         if(keys.Contains("imei1") && keys.Contains("imei2") && v.TryGetValue("imei1",out var a) && a!="" && a==v.GetValueOrDefault("imei2")) errors.Add("两个 IMEI 不能相同");
@@ -137,11 +151,14 @@ public record Mark(double X, double Y, double W, double H)
     public Mark Expand(double x,double y)=>new(X-x,Y-y,W+x*2,H+y*2);
     public static Mark Of(Element e)=>new(e.X,e.Y,e.W,e.TotalH);
 }
-public sealed record ReadCode(string Type,string Text,Mark Region);
-public sealed record TextLine(string Text,double Score, Mark Region);
+public sealed record ReadCode(string Type,string Text,Mark Region,bool Compact=false,bool PatternOnly=false,bool Enhanced=false);
+public sealed record TextLine(string Text,double Score,Mark Region,string? Source=null,bool Review=false);
 public sealed class Scan
 {
     public string File {get;set;}="";
+    public byte[] AnalysisImage {get;set;}=[];
+    public bool DarkBackground {get;set;}
+    public List<Mark> Panels {get;set;}=[];
     public byte[] Aligned {get;set;}=[];
     public byte[] Thumbnail {get;set;}=[];
     public double Width {get;set;}
@@ -149,6 +166,7 @@ public sealed class Scan
     public double[] Corners {get;set;}=[];
     public int Turns {get;set;}
     public bool BorderFound {get;set;}
+    public bool ManualCorners {get;set;}
     public List<TextLine> Lines {get;set;}=[];
     public string FontEstimate {get;set;}="";
     public List<ReadCode> Codes {get;set;}=[];
@@ -163,7 +181,7 @@ public sealed class Scan
     public bool Printed {get;set;}
     public List<string> Errors {get;set;}=[];
     public string? Duplicate {get;set;}
-    public string State => Printed?"已提交":Errors.Count>0||Duplicate!=null?"待处理":Verified?"已核对": "可打印";
+    public string State => Printed?"已提交":Errors.Count>0||Duplicate!=null?"待处理":Verified?"已核对": "可导出";
     public string DisplayName => Path.GetFileName(File);
     public string Model => Values.GetValueOrDefault("model","—");
     public string Serial => Values.GetValueOrDefault("sn","—");
@@ -198,7 +216,7 @@ public sealed class Scan
                 Verified=false;
                 Errors.Add("模板版本已变更，请重新识别照片");
             }
-            if(!t.Approved || t.Elements.Any(p=>p.NeedsReview)) Errors.Add("请在模板设计中审核并保存模板");
+            if(!t.Approved || t.Elements.Any(p=>p.NeedsReview)) Errors.Add("模板还是草稿，请到「模板库」点「编辑」，核对并保存后重新识别");
             Errors.AddRange(Fields.Validate(t,Values));
             if(!Verified)
             {
@@ -218,7 +236,7 @@ public sealed class Scan
         {
             r.Duplicate=null;
             var keys=template(r)?.Keys()??[];
-            foreach(string k in keys.Where(k=>k is "imei1" or "imei2" or "sn" or "meid"))
+            foreach(string k in keys.Where(k=>k is "imei1" or "imei2" or "sn" or "meid" or "eid"))
             {
                 string value=r.Values.GetValueOrDefault(k,"").Trim();
                 if(value.Length==0)continue;
