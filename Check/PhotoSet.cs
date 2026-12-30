@@ -46,11 +46,14 @@ internal static class PhotoSet
             if(Fields.SpecKeys.Contains(k)&&t.Match.GetValueOrDefault(k)!=value)errors.Add("template "+k);
         }
         if(t.Keys().Except(truth.Fields.Keys).Except(truth.Codes.Keys).Any())errors.Add("extra field");
-        string fixedText=string.Concat(t.Elements.Where(p=>p.Kind==Kind.Text&&!p.Keys().Any(truth.Codes.ContainsKey))
-            .Select(p=>Fields.Tokens.Replace(p.Content,""))).Replace(" ","");
+        // Punctuation width and spaces are tested separately against actual ink.
+        static string Literal(string text)=>text.Replace(" ","").Replace('：',':').Replace('，',',')
+            .Replace('；',';').Replace('（','(').Replace('）',')').Replace('！','!').Replace('？','?');
+        string fixedText=Literal(string.Concat(t.Elements.Where(p=>p.Kind==Kind.Text&&!p.Keys().Any(truth.Codes.ContainsKey))
+            .Select(p=>Fields.Tokens.Replace(p.Content,""))));
         foreach(var word in truth.Fixed.OrderByDescending(a=>a.Length))
         {
-            string text=word.Replace(" ","");
+            string text=Literal(word);
             int start=fixedText.IndexOf(text,StringComparison.Ordinal);
             if(start<0)errors.Add("fixed text #"+Array.IndexOf(truth.Fixed,word));
             else fixedText=fixedText.Remove(start,text.Length);

@@ -58,6 +58,114 @@ internal static class Gui
         await pending;
         await WaitForRecognition(w);
     }
+    public static int Manage()
+    {
+        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        Program.Theme(app);
+        string dir=Path.GetFullPath(Path.Combine(".work/verify","manage-"+Guid.NewGuid().ToString("N")));
+        var w=new DeskWindow(dir){ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,
+            ShowActivated=false,Left=-5000,Top=-4000,Width=1040,Height=700,WindowState=WindowState.Normal};
+        w.Show();
+        try
+        {
+            var lib=w.Library;
+            var original=w.Default;
+            var a=original.Copy();a.Title="测试模板 A";a=lib.Save(a,true);a=lib.Save(a,false);
+            var b=a.Copy();b.Title="测试模板 B";b=lib.Save(b,true);
+            var row=new Scan{MatchedId=a.Id,MatchedRevision=a.Revision};
+            w.Rows.Add(row);w.ShowWork();w.Work.Use(a);
+            w.ShowShelf();
+            var shelf=w.Shelf;
+            shelf.Search.Text="测试模板";
+            Click(shelf.SelectResults);
+            Check(shelf.Selection.Count==2,"select search results");
+            Snap(w,"library-multiple");
+            static IEnumerable<T> Children<T>(DependencyObject parent) where T:DependencyObject
+            {
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+                {
+                    var child=VisualTreeHelper.GetChild(parent,i);
+                    if(child is T match)yield return match;
+                    foreach(var other in Children<T>(child))yield return other;
+                }
+            }
+            var first=Children<CheckBox>(shelf).First();
+            void ToggleSelection(bool on)
+            {
+                first.IsChecked=on;
+                first.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            }
+            ToggleSelection(false);
+            Check(shelf.Selection.Count==1,"unchecking one template leaves the other selected");
+            ToggleSelection(true);
+            Check(shelf.Selection.Count==2,"individual checkbox reselects a template");
+            Check(shelf.ExportTo(dir)==2&&shelf.ExportTo(dir)==2&&Directory.GetFiles(dir,"*.tlabel").Length==4,"batch exports never overwrite");
+            shelf.Search.Text="测试模板 B";
+            Check(shelf.Selection.Count==2,"filter preserves selection");
+            shelf.ChangeAvailability();
+            Check(lib.Templates.Single()==original&&lib.Removed.Count==2,"hide only selected IDs");
+            w.ShowWork();
+            Check(w.Work.Active.Id==a.Id&&w.Work.TemplatePicker.SelectedItem==a&&
+                !w.Work.ImportPicker.Items.Contains(a)&&w.Work.ImportPicker.SelectedIndex==0,"existing queue keeps binding, new imports exclude removed");
+            w.ShowShelf();Click(shelf.Trash);
+            Check(shelf.Selection.Count==0,"group change clears selection");
+            Snap(w,"library-removed");
+            Click(shelf.SelectResults);shelf.ChangeAvailability();
+            Check(lib.Removed.Count==0&&lib.Templates.Count==3,"restore filtered set");
+            Click(shelf.Available);Click(shelf.SelectResults);
+            shelf.ChangeAvailability();
+            var reopened=new DeskWindow(dir){ShowInTaskbar=false,ShowActivated=false};
+            Check(reopened.Library.Templates.Count==0&&reopened.Library.Removed.Count==3,"all removed including built-in survives restart");
+            reopened.ShowShelf();Click(reopened.Shelf.Trash);Click(reopened.Shelf.SelectResults);
+            reopened.Shelf.ChangeAvailability();
+            var restored=new Library(dir);
+            Check(restored.Templates.Count==3&&restored.Find(a.Id)?.Revision==2&&restored.Revisions(a).Count==2,
+                "restore keeps IDs, revisions and built-in");
+            reopened.Close();
+            var draft=original.Copy();
+            draft.Approved=false;
+            var code=draft.Elements.First(p=>p.Kind==Kind.Ean13);
+            var text=draft.Elements.First(p=>p.Kind==Kind.Text&&!p.Keys().Any());
+            foreach(var part in draft.Elements)part.NeedsReview=part==code||part==text;
+            var sample=new Scan{Width=draft.Width,Height=draft.Height,Values=draft.Sample(),Aligned=Render.Make(draft,draft.Sample()).Png()};
+            w.ShowEditor(draft,sample,true);
+            var editor=w.Editor;
+            editor.Select.SelectedItem=editor.Board.Layout!.Elements.Single(p=>p.Kind==Kind.Ean13);
+            w.UpdateLayout();Snap(w,"guided-ean");
+            Check(!editor.Advanced.IsExpanded&&editor.ReferenceImage.Source!=null&&editor.ConfirmPart.IsVisible
+                &&editor.Instruction.Text.Contains("13"),"guided EAN panel with original crop");
+            var number=Children<TextBox>(editor.Basics).Single();
+            void EnterNumber(string value)
+            {
+                number.Text=value;
+                number.RaiseEvent(new System.Windows.Input.KeyboardFocusChangedEventArgs(
+                    System.Windows.Input.Keyboard.PrimaryDevice,0,number,editor.ConfirmPart)
+                    {RoutedEvent=System.Windows.Input.Keyboard.LostKeyboardFocusEvent});
+            }
+            EnterNumber("2000000000007");
+            Check(!editor.ConfirmPart.IsEnabled&&editor.NextStep.Text.Contains("校验")&&editor.Board.Selected!.NeedsReview,
+                "invalid EAN check digit leaves the item pending with a correction hint");
+            EnterNumber("2000000000008");
+            Check(editor.ConfirmPart.IsEnabled&&editor.ExportValues()["ean"]=="2000000000008",
+                "correcting the EAN enables confirmation again");
+            Click(editor.Review);
+            Check(editor.Board.Selected?.Kind==Kind.Text&&editor.Board.Layout.Elements.Count(p=>p.NeedsReview)==2,
+                "skip keeps both items pending");
+            Click(editor.Review);
+            Click(editor.ConfirmPart);
+            Check(editor.Board.Selected?.Kind==Kind.Text&&editor.Board.Layout.Elements.Count(p=>p.NeedsReview)==1,
+                "confirmation moves to the next pending item");
+            Snap(w,"guided-fixed");
+            Click(editor.ConfirmPart);
+            Check(!editor.Board.Layout.Elements.Any(p=>p.NeedsReview)&&!editor.ConfirmPart.IsVisible,"completion hides review action");
+            Click(editor.UndoButton);
+            Check(editor.Board.Layout.Elements.Count(p=>p.NeedsReview)==1,"review is undoable");
+            editor.Open(original,null,false);
+            Check(editor.ReferenceImage.Source==null,"no stale reference photo");
+            return 0;
+        }
+        finally{w.Editor.Open(w.Default,null,false);w.Rows.Clear();w.Close();app.Shutdown();}
+    }
     public static int Run(string path,string? newPhoto)
     {
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};

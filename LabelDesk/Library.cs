@@ -8,6 +8,8 @@ public sealed class Library
     public string SettingsPath => Path.Combine(Folder,"printer.json");
     public List<string> Warnings {get;}=[];
     public ObservableCollection<Layout> Templates {get;}=[];
+    public List<Layout> Removed {get;}=[];
+    string RemovedPath=>Path.Combine(Folder,"removed.json");
     public static readonly JsonSerializerOptions Json=new(){ WriteIndented=true, Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, MaxDepth=24 };
     public Library(string? dir=null)
     {
@@ -26,8 +28,32 @@ public sealed class Library
                 Templates.Add(layout);
             }catch(Exception ex){Warnings.Add(Path.GetFileName(path)+" · "+ex.Message);}
         }
+        if(File.Exists(RemovedPath))
+        {
+            try
+            {
+                var ids=JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(RemovedPath),Json)??[];
+                Removed.AddRange(Templates.Where(t=>ids.Contains(t.Id)));
+                foreach(var item in Removed)Templates.Remove(item);
+            }
+            catch(Exception ex){Warnings.Add("无法读取已移除列表，暂时显示所有模板。"+ex.Message);}
+        }
     }
-    public Layout? Find(string? id)=>Templates.FirstOrDefault(t=>t.Id==id);
+    // Existing queue rows still resolve their original template. Matching new
+    // photos always uses Templates alone. No revision files are moved.
+    public Layout? Find(string? id)=>Templates.Concat(Removed).FirstOrDefault(t=>t.Id==id);
+    public void SetRemoved(IEnumerable<string> ids,bool remove)
+    {
+        ICollection<Layout> from=remove?Templates:Removed,to=remove?Removed:Templates;
+        var selected=ids.ToHashSet();
+        var affected=from.Where(t=>selected.Contains(t.Id)).ToList();
+        if(affected.Count==0)return;
+        var hidden=Removed.Select(t=>t.Id).ToHashSet();
+        if(remove)hidden.UnionWith(affected.Select(t=>t.Id));
+        else hidden.ExceptWith(affected.Select(t=>t.Id));
+        WriteJson(RemovedPath,hidden.Order().ToArray());
+        foreach(var item in affected){from.Remove(item);to.Add(item);}
+    }
     public IReadOnlyList<string> Revisions(Layout t)=>Directory.GetFiles(TemplatePath,t.Id+"-*.tlabel").OrderDescending().ToList();
     public static Layout Read(string path)
     {
@@ -103,6 +129,7 @@ public sealed class Library
         var t=value.Copy();
         if(newCopy){t.Id=Guid.NewGuid().ToString("N");t.Revision=1;}
         var old=Find(t.Id);
+        if(old!=null&&Removed.Contains(old))throw new InvalidOperationException("请先在模板库的「已移除」中恢复此模板，或另存为副本。");
         if(old!=null)t.Revision=old.Revision+1;
         Validate(t);
         var path=Path.Combine(TemplatePath,$"{t.Id}-{t.Revision:000000}.tlabel");

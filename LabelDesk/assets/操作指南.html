@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LabelDesk V2.0.1 · 手机盒标签操作指南</title>
+<title>LabelDesk V2.0.2 · 手机盒标签操作指南</title>
 <style>
 *{box-sizing:border-box}body{font:16px/1.78 "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;max-width:880px;margin:36px auto;padding:0 24px 48px;color:#1b3442}header{border-bottom:2px solid #dfe9e9;padding-bottom:12px}h1{margin:2px 0 8px;font-size:30px}h2{margin:30px 0 6px;color:#005e55;font-size:21px}p,li{margin:6px 0}ol{padding-left:24px}aside{background:#eff7f5;border-left:4px solid #008378;padding:12px 16px;margin:22px 0}a{color:#00695e;text-underline-offset:3px}kbd,code{font:14px/1.6 Consolas,monospace;background:#edf1f4;border-radius:4px;padding:2px 5px}small{color:#506a77}nav{display:flex;flex-wrap:wrap;gap:5px 22px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #dce5e6;text-align:left;vertical-align:top}td:first-child{white-space:nowrap;color:#006054}th{background:#eff5f6}@media(max-width:600px){body{padding:0 14px;font-size:15px}h1{font-size:24px}td:first-child{white-space:normal}}@media print{body{margin:0;font-size:11pt}h2{break-after:avoid}tr{break-inside:avoid}nav{display:none}}
 </style></head><body>
-<header><small>LabelDesk V2.0.1　/　Windows x64　/　600 dpi</small>
+<header><small>LabelDesk V2.0.2　/　Windows x64　/　600 dpi</small>
 <h1>制作新版式与套用已有模板</h1>
-<nav><a href="#apply">套用模板</a><a href="#new">制作模板</a><a href="#check">校正与核对</a><a href="#files">导出与换机</a><a href="#print">实机校准</a></nav></header>
+<nav><a href="#apply">套用模板</a><a href="#new">制作模板</a><a href="#check">校正与核对</a><a href="#editor">右栏操作</a><a href="#manage">批量管理</a><a href="#files">导出与换机</a><a href="#print">实机校准</a></nav></header>
 <aside><strong>已有版式，选「套用模板」</strong>，每张照片生成一条单机记录。<br><strong>需要新版式，选「制作模板」</strong>，用一张样图制作可重复使用的模板。两页的照片分开管理。</aside>
 <p>完整解压后运行 <code>LabelDesk.exe</code>。识别、制模和 PNG 导出在本机完成，无需连接打印机或安装 BarTender。若系统提示缺少原生运行库，请安装 Microsoft Visual C++ v14 x64 运行库。</p>
 <p>内置畅享 100 Pro Max v5 模板使用 <strong>HarmonyOS Sans SC Regular 2.400（鸿蒙黑体）</strong>。字体需另行安装，可从<a href="https://developer.huawei.com/images/download/next/HarmonyOS-Sans.zip">华为官方下载包</a>获取。安装后重启 LabelDesk。新照片的字体从本机可用字形中匹配，请叠加原图核对。</p>
@@ -22,23 +22,34 @@
 <ol>
 <li>点左侧「制作模板」或按 <kbd>Ctrl + N</kbd>。拍一张完整标签，保留贴纸四边，尽量正对镜头，避开薄膜反光、折痕和遮挡。点击「选择样图」或拖入一张照片。</li>
 <li>按贴纸实际尺寸填写宽高，单位为毫米。75 × 50 mm 的标签导出为 1772 × 1181 像素。需要检查范围时，勾选「生成前手动核对四角」，再点「生成模板草稿」。</li>
-<li>在「新模板草稿」页逐个检查位置和字段，导出 PNG 校样。核准后点击「确认全部待核对对象」，再点「保存模板」。保存到模板库后，可返回套用页为多台手机生成标签。</li>
+<li>在右侧「逐项核对」对照原图局部修改内容。核对无误后点「确认，继续下一项」。不确定时点「待核对」跳过，稍后会再回到这一项。全部完成后点「检查版式和条码」，再点顶部「保存模板」。保存到模板库后，可返回套用页为多台手机生成标签。</li>
 </ol>
 <h2 id="check">校正四角与核对版式</h2>
 <p><strong>套用照片</strong>　点「校正四角」，对准贴纸边缘。圆角取相邻直边延长线的交点，避开外包装盒边框。拖动圆点并用方向键微调，检查放大区，最后点「应用校正」。校正后保留本张模板。调整模板或点「重新识别」也保留手调四角和旋转方向。「更换照片」会重新定位纸边，沿用已选模板。重读前如有手工修改，程序会请求确认。</p>
 <p><strong>编辑模板</strong>　「校正参考图」只对齐参考照片并复读字段，保留对象位置和当前模板。若想从修正后的纸边重新测量所有对象，在「制作模板」页选样图并勾选「生成前手动核对四角」。</p>
 <p>拖动“原图叠加”滑块比较位置。设为 0% 查看实际成图。滚轮缩放，按住空格拖动画布。方向键每次微调 0.1 mm，配合 Shift 每次移动 1 mm。点“待核对”依次放大橙色对象。</p>
 <ul>
-<li><strong>底色和条码底板</strong>　在“版式与字段”切换深色底。选中条码可单独指定白底黑条，并调整四边留白。同张标签可混用正反色。黑色背景会成为 PNG 的真实黑色像素。</li>
+<li><strong>底色和条码底板</strong>　在“纸张与数据”切换深色底。选中条码可单独指定白底黑条，并调整四边留白。同张标签可混用正反色。黑色背景会成为 PNG 的真实黑色像素。</li>
 <li><strong>条码与号码</strong>　先确认 IMEI1、IMEI2 和 S/N 的实际顺序，再检查 EID、MEID 和商品条码。EID 明文可能在条码上方。单独的明文和条码应绑定同一字段。改字段值即可同步更新。Code 128 可选紧凑编码，EAN-13 可切换 5 × 7 点阵数字。</li>
 <li><strong>起笔位置</strong>　放大首根条和首个字母。“起笔距离”以首根条为零点，负数表示向左。小幅调整时尽量保持文字右端不变。调整“文字 X”会清除起笔校正，整行随之平移。</li>
 <li><strong>条码宽度</strong>　新制一维码按实拍总宽排列条纹。属性中的“模块点数”表示一个最小单元的平均点数，可输入 3.5 及以上的小数。每个黑白边缘都落在整点上。输入整数可改为等宽模块，二维码始终采用整数。调整后请重新检查左右留白和回读结果。请保留原始 600 dpi PNG，缩小或压缩图片可能影响扫码。</li>
 <li><strong>商品信息</strong>　逐项检查品名、型号、容量、颜色、处理器、网络版本、CMIIT ID、执行标准、日期和图标。核对长网址、英文空格及反光处。识别不到的图标可用“框选图标”补入。</li>
 </ul>
 <p>点击“检查版式和条码”。回读通过说明成图可由软件解出，仍需逐项比对源照片。待核对的草稿可以导出校样。确认所有对象后再保存正式版本。</p>
+<h2 id="editor">右侧的内容怎么改</h2>
+<p>在左侧标签点一下需要修改的内容。右侧显示原图的对应部分。直接编辑输入框，按回车或单击别处就能看到修改。没有原照时，编辑器显示模板示例。</p>
+<ul>
+<li><strong>商品条码</strong>　对照原图读出条码左侧的第一位和下方的十二位数字。若提示校验未通过，请逐位核对并按回车更新。暂时看不清可点「待核对」先看下一项。</li>
+<li><strong>固定文字</strong>　改动会随模板保存，例如网址和标点。新制模板会比较原图字形和空隙，选择全角、半角或加空格。若标题和网址分成两项，可在左侧画布点选网址，用方向键调整距离。已有模板重新打开会保留原排版。</li>
+<li><strong>本次 PNG 的内容</strong>　核对商品码、串码等。修改会同步更新对应条码和文字。要查看全部数据，打开「纸张与数据」。要改模板自动匹配条件，向下滚动到「用于自动匹配的商品规格」。</li>
+<li><strong>高级调整</strong>　仅在需要调整字体、尺寸、条码或数据来源时展开。「换用字段」替换整项内容。「内容格式」里的 <code>{ean}</code> 表示套用照片时自动填入商品码，括号外的文字和空格随模板保存。</li>
+</ul>
+<h2 id="manage">批量管理模板</h2>
+<p>在「模板库」勾选模板，或搜索后点「全选搜索结果」。更改搜索条件后，先前勾选的模板仍在选择中，请查看已选数量。可点「清空选择」重新选择。点「导出所选」可将多个模板包保存到同一文件夹，同名文件会自动编号。</p>
+<p>点「移除所选」并确认后，新照片不再匹配这些模板，已加入队列的照片继续使用原模板。模板文件和历史版本都保留。要重新使用，在「已移除」勾选模板并点「恢复所选」。切换分组会清空选择。</p>
 <h2 id="files">选择导出文件</h2>
 <table><thead><tr><th>用途</th><th>操作与内容</th></tr></thead><tbody>
-<tr><td>当前 PNG</td><td>在“新模板草稿”或“编辑模板”页打开“版式与字段”，核准当前 PNG 的字段值，点“导出 PNG”。图中不包含原照、标尺或橙色框。套用页选中已核对记录也可直接导出。</td></tr>
+<tr><td>当前 PNG</td><td>在“新模板草稿”或“编辑模板”页打开“纸张与数据”，核准当前 PNG 的字段值，点“导出 PNG”。图中不包含原照、标尺或橙色框。套用页选中已核对记录也可直接导出。</td></tr>
 <tr><td>示例 PNG</td><td>在模板库点“示例 PNG”。设备号码和日期是演示占位值。请勿把示例当成单机成品。</td></tr>
 <tr><td>可编辑模板</td><td>按 <kbd>Ctrl + S</kbd> 保存版本，再在模板库导出 <code>.tlabel</code>。仅保存版式、图标、字段绑定和用于匹配的规格。当前 PNG 的字段值不会随模板包保存。换机后安装对应字体再导入。</td></tr>
 </tbody></table>

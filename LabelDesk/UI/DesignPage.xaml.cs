@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Input;
 using LabelDesk.Vision;
 using Geometry=LabelDesk.Vision.Geometry;
@@ -31,6 +32,7 @@ public partial class DesignPage:UserControl
     }
     public void Open(Layout layout,Scan? example,bool isNew)
     {
+        Advanced.IsExpanded=false;
         source=example;t=layout.Copy();dirty=fresh=isNew;
         EditorTitle.Text=isNew?"新模板草稿":"编辑模板";
         input=example?.Values.ToDictionary()??[];
@@ -84,17 +86,19 @@ public partial class DesignPage:UserControl
     {
         TemplatePane.Visibility=Visibility.Visible;ElementPane.Visibility=Visibility.Collapsed;
         SelectTemplate.Background=(Brush)FindResource("Mint");SelectObject.Background=Brushes.White;
-        Pane.ScrollToTop();TemplateSettings();
+        Pane.ScrollToTop();TemplateSettings();UpdateReview();
     }
     void SetSelected(Element? p)
     {
         switching=true;
+        if(Select.SelectedItem!=p)Advanced.IsExpanded=false;
         Board.Selected=p;Select.ItemsSource=t.Elements;Select.Items.Refresh();Select.SelectedItem=p;
         switching=false;Board.InvalidateVisual();ShowProperties();
     }
     void SelectedChanged(object sender,SelectionChangedEventArgs e)
     {
         if(switching||t==null)return;
+        Advanced.IsExpanded=false;
         Board.Selected=Select.SelectedItem as Element;Board.InvalidateVisual();ShowProperties();Pane.ScrollToTop();
     }
     void Invalidate(bool changed=true)
@@ -104,15 +108,14 @@ public partial class DesignPage:UserControl
         Caption.Text=(dirty?"●  ":"")+t.Title+"    /    v"+t.Revision+"    /    "+t.Elements.Count+" 个对象";
         UndoButton.IsEnabled=undo.Count>0;RedoButton.IsEnabled=redo.Count>0;
         int count=t.Elements.Count(p=>p.NeedsReview);
-        Review.Content=$"待核对 {count}";Review.IsEnabled=count>0;
-        Approve.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
+        UpdateReview();
         try
         {
             var raster=Render.Make(t,PreviewValues(),false);
             Board.Image=raster.Bitmap();
             Detail.Text=raster.Errors.Count>0?string.Join("；",raster.Errors.Distinct()):
                 Board.RegionMode?"在照片上拖出矩形，松开后提取黑色图案。":
-                count>0?"点「待核对」逐项检查橙色虚线框，核对完成后保存模板。导出 PNG 只生成图片。":
+                count>0?"橙色虚线框表示待核对。拖动「原图叠加」对齐位置，调到 0% 可查看导出效果。":
                 "拖动对象或右下角手柄  ·  方向键微调 0.1 mm  ·  按住空格平移";
             Detail.Foreground=(Brush)FindResource(raster.Errors.Count>0?"Amber":"Muted");
         }
@@ -186,8 +189,40 @@ public partial class DesignPage:UserControl
         if(Selected is not {} p)return;
         var a=p.Copy();a.Name+=" 副本";a.Y=Math.Max(0,Math.Min(t.Height-a.TotalH,a.Y+a.TotalH+.3));a.Locked=false;Add(a);
     }
+    void UpdateReview(string? pendingEan=null)
+    {
+        int count=t.Elements.Count(p=>p.NeedsReview);
+        Review.Content=count>0?$"待核对 {count} ›":"已核对";
+        Review.IsEnabled=count>0;
+        Approve.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
+        bool checking=ElementPane.Visibility==Visibility.Visible;
+        bool canConfirm=checking&&Selected?.NeedsReview==true;
+        bool invalid=canConfirm&&Selected is {Kind:Kind.Ean13} ean&&
+            !Fields.Ean(pendingEan??ean.Resolve(PreviewValues()));
+        ConfirmPart.IsEnabled=!invalid;
+        ConfirmPart.Visibility=canConfirm?Visibility.Visible:Visibility.Collapsed;
+        ConfirmPart.Content=count>1?"确认，继续下一项":"确认最后一项";
+        Grid.SetColumn(InspectButton,canConfirm?1:0);
+        Grid.SetColumnSpan(InspectButton,canConfirm?1:2);
+        NextStep.Foreground=(Brush)FindResource(invalid?"Amber":"Muted");
+        NextStep.Text=!checking?"改完数据后可导出 PNG。点「逐项核对」返回标签。":
+            invalid?"商品码校验未通过。请核对全部 13 位数字，改好后按回车。也可点「待核对」跳过。":
+            count==0?"先点「检查版式和条码」，通过后点上方「保存模板」。":
+            canConfirm?"内容和位置都对就点确认。点「待核对」可先跳过。":
+            "本项无需确认。点右上角「待核对」继续。";
+    }
+    void ConfirmCurrent(object sender,RoutedEventArgs args)
+    {
+        UpdateReview();
+        if(!ConfirmPart.IsEnabled||Selected is not {NeedsReview:true} p)return;
+        Push();p.NeedsReview=false;
+        if(t.Elements.Any(x=>x.NeedsReview))ReviewNext(sender,args);
+        else{SetSelected(p);Board.Fit();Pane.ScrollToTop();}
+        Invalidate();
+    }
     void ReviewNext(object s,RoutedEventArgs e)
     {
+        if(t.Elements.Count==0)return;
         if(Selected is not {} p)p=t.Elements[0];
         int i=t.Elements.IndexOf(p);
         var next=t.Elements.Skip(i+1).Concat(t.Elements.Take(i+1)).FirstOrDefault(x=>x.NeedsReview);
@@ -244,17 +279,45 @@ public partial class DesignPage:UserControl
         };
         area.Children.Add(control);
     }
+    void ShowReference(Element? part)
+    {
+        ReferenceImage.Source=null;
+        if(part!=null&&Board.Photo is {} photo&&t.Width>0&&t.Height>0)
+        {
+            double sx=photo.PixelWidth/t.Width,sy=photo.PixelHeight/t.Height;
+            // EAN-13 prints its leading digit outside the bar rectangle.
+            double inset=part.Kind==Kind.Ean13&&part.Caption?12*part.Pitch/Render.Scale+Math.Max(0,-part.CaptionX):0;
+            int left=Math.Max(0,(int)Math.Floor((part.X-Math.Max(1.2,inset))*sx));
+            int top=Math.Max(0,(int)Math.Floor((part.Y-.35)*sy));
+            int right=Math.Min(photo.PixelWidth,(int)Math.Ceiling((part.X+part.W+1.2)*sx));
+            int bottom=Math.Min(photo.PixelHeight,(int)Math.Ceiling((part.Y+part.TotalH+.5)*sy));
+            if(right>left&&bottom>top)
+                ReferenceImage.Source=new CroppedBitmap(photo,new Int32Rect(left,top,right-left,bottom-top));
+        }
+        bool hasPhoto=ReferenceImage.Source!=null;
+        ReferenceImage.Visibility=hasPhoto?Visibility.Visible:Visibility.Collapsed;
+        SourceLabel.Text=part==null?"尚未选择":(hasPhoto?"原图局部":Board.Photo==null?"模板示例":"超出原图范围")+"  ·  "+part.TypeLabel;
+        Instruction.Text=part?.Kind switch
+        {
+            Kind.Ean13 when part.Caption=>"核对 13 位商品码。第一位在条码左侧，另外 12 位在下方。数字有误可在下面修改。",
+            Kind.Ean13=>"核对 13 位商品码。在「高级调整」里可以显示条码下方的号码。",
+            Kind.Code128=>"逐位核对号码，留意数字 0 和字母 O。条码会随号码一起更新。",
+            Kind.Qr=>"核对扫码后应读到的内容，再检查二维码的位置和大小。",
+            Kind.Text=>"看文字有没有漏字，再核对标点和空格。左侧可拖动位置，字号在高级调整里。",
+            Kind.Image=>"核对图标是否完整。拖动左侧选框调整位置，拖右下角调整大小。",
+            null=>"点左侧文字或条码开始。也可以用左上方的按钮添加内容。",
+            _=>"检查边框和内容的距离。拖动选框调整位置，拖右下角调整大小。"
+        };
+    }
     void ShowProperties()
     {
         if(Props==null)return;
         Props.Children.Clear();
         Fixed.IsChecked=Selected?.Locked==true;
-        if(Selected is not {} p){Props.Children.Add(Ui.Text("点击画布上的对象，或从上方列表选择。","MutedText"));return;}
-        if(p.NeedsReview)
-        {
-            var confirm=Ui.Button("已对照照片，确认此对象",(_,_)=>{Push();p.NeedsReview=false;SetSelected(p);Invalidate();},"Small");
-            confirm.Margin=new(0,0,0,10);Props.Children.Add(confirm);
-        }
+        Basics.Children.Clear();UpdateReview();
+        ShowReference(Selected);
+        Advanced.IsEnabled=Selected!=null;
+        if(Selected is not {} p)return;
         Line(Props,"名称",EditText(p.Name,s=>p.Name=s));
         if(p.Barcode)
         {
@@ -265,30 +328,48 @@ public partial class DesignPage:UserControl
                 p.Caption=p.Kind!=Kind.Qr;p.MatrixEan=false;p.Compact128=false;
                 p.RasterCaptionInsetMm=null;p.CaptionX=p.CaptionY=0;
                 ShowProperties();Invalidate();
-            };Line(Props,"码制",types);
+            };Line(Props,"条码类型",types);
         }
         if(p.Kind==Kind.Text||p.Barcode)
         {
-            var text=EditText(p.Content,s=>p.Content=s);
-            text.ToolTip="用 {字段名} 引用每台手机的内容，可与固定文字组合。";
-            Line(Props,p.Barcode?"编码内容":"内容",text);
-            ComboBox fields=new(){ItemsSource=new[]{"选择绑定字段…"}.Concat(Fields.Titles.Select(a=>a.Value+"   {"+a.Key+"}")).ToList(),SelectedIndex=0};
+            string[] keys=p.Keys().Distinct().ToArray();
+            if(keys.Length==0)
+            {
+                Section(Basics,p.Barcode?"固定编码 · 随模板保存":"固定文字 · 随模板保存");
+                var fixedText=EditText(p.Content,s=>p.Content=s);
+                if(p.Kind==Kind.Ean13)fixedText.TextChanged+=(_,_)=>UpdateReview(fixedText.Text);
+                fixedText.TextWrapping=TextWrapping.Wrap;fixedText.MaxHeight=98;
+                fixedText.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+                Basics.Children.Add(fixedText);
+                Basics.Children.Add(Ui.Text("按回车或点击输入框外查看修改。每台不同的内容请在高级调整中选字段。","MutedText"));
+            }
+            else
+            {
+                Section(Basics,source==null?"示例值 · 用于预览和测试 PNG":"本次 PNG 的内容");
+                foreach(var key in keys)
+                {
+                    var value=EditText(PreviewValues().GetValueOrDefault(key,""),s=>input[key]=s.Trim());
+                    if(p.Kind==Kind.Ean13&&p.Content=="{"+key+"}")
+                        value.TextChanged+=(_,_)=>UpdateReview(value.Text.Trim());
+                    Line(Basics,Fields.Label(key),value);
+                    if(source?.Alerts.TryGetValue(key,out var hint)==true)
+                        Basics.Children.Add(Ui.Text(hint,"MutedText"));
+                }
+                Basics.Children.Add(Ui.Text("按回车同步更新。这里的值只用于本次出图。","MutedText"));
+                var format=EditText(p.Content,s=>p.Content=s);
+                format.TextWrapping=TextWrapping.Wrap;
+                Line(Props,"内容格式",format);
+            }
+            var fields=new ComboBox{ItemsSource=new[]{"选择要自动填入的字段…"}.Concat(Fields.Titles.Select(a=>a.Value+"   {"+a.Key+"}")).ToList(),SelectedIndex=0};
             fields.SelectionChanged+=(_,_)=>{
                 if(fields.SelectedIndex<=0)return;Push();
                 p.Content="{"+Fields.Titles.Keys.ElementAt(fields.SelectedIndex-1)+"}";ShowProperties();Invalidate();
             };
-            Line(Props,"替换内容",fields);
-            foreach(var key in p.Keys().Distinct())
-            {
-                string current=PreviewValues().GetValueOrDefault(key,"");
-                var value=EditText(current,s=>input[key]=s.Trim());
-                value.ToolTip="本次预览和 PNG 的字段值，改变后所有绑定此字段的对象会一起更新。";
-                Line(Props,Fields.Label(key),value);
-                if(source?.Alerts.TryGetValue(key,out var hint)==true)
-                    Props.Children.Add(Ui.Text(hint,"MutedText"));
-            }
+            Line(Props,"换用字段",fields);
+            Props.Children.Add(Ui.Text("选择后会替换整项内容。花括号内的字段随照片变化，括号外的文字和标点固定。","MutedText"));
         }
         Section(Props,"位置和尺寸  /  mm");
+        Props.Children.Add(Ui.Text("X 是距纸张左边的距离，Y 是距上边的距离。也可直接拖动左侧选框。","MutedText"));
         Pair("X",Num(p.X,v=>p.X=v,0,106),"Y",Num(p.Y,v=>p.Y=v));
         Pair("宽",Num(p.W,v=>p.W=v,.1,106),"高",Num(p.H,v=>p.H=v,.1));
         if(p.Barcode)
@@ -302,6 +383,7 @@ public partial class DesignPage:UserControl
             });
             unit.ToolTip="一维码按实测总宽分配整点边缘。输入整数可恢复等宽模块。二维码仅用整数。";
             Line(Props,"模块点数",unit);
+            Props.Children.Add(Ui.Text("模块点数控制最细条纹的宽度。条码和原图等宽时请保持原值。","MutedText"));
             if(p.Kind==Kind.Code128)
                 Toggle(Props,"紧凑编码（自动切换字符集）",p.Compact128,v=>p.Compact128=v);
             if(t.DarkBackground)
@@ -313,7 +395,7 @@ public partial class DesignPage:UserControl
                     Pair("白上",Num(pan.Top,v=>p.Panel=p.Panel! with{Top=v}),"白下",Num(pan.Bottom,v=>p.Panel=p.Panel! with{Bottom=v}));
                 }
             }
-            var caption=new CheckBox{Content="显示下方明文",IsChecked=p.Caption};
+            var caption=new CheckBox{Content="在条码下方显示号码",IsChecked=p.Caption};
             caption.Click+=(_,_)=>{Push();p.Caption=caption.IsChecked==true;ShowProperties();Invalidate();};
             if(p.Kind!=Kind.Qr)Props.Children.Add(caption);
             if(p.Kind==Kind.Code128&&p.Caption)
@@ -328,7 +410,7 @@ public partial class DesignPage:UserControl
             if(p.Kind==Kind.Ean13&&p.Caption)
             {
                 Toggle(Props,"使用 5 × 7 点阵数字",p.MatrixEan,v=>p.MatrixEan=v);
-                Line(Props,"明文 Y",Num(p.CaptionY,v=>p.CaptionY=v,-.1,25));
+                Line(Props,"号码 Y",Num(p.CaptionY,v=>p.CaptionY=v,-.1,25));
                 if(p.MatrixEan)
                     Pair("首位 X",Num(p.CaptionX,v=>p.CaptionX=v,-3,3),"字高",Num(p.TextMm,v=>p.TextMm=v,.4,12));
             }
@@ -366,7 +448,8 @@ public partial class DesignPage:UserControl
     void TemplateSettings()
     {
         TemplatePane.Children.Clear();
-        Section(TemplatePane,"版式");
+        TemplatePane.Children.Add(Ui.Text("尺寸和底色会随模板保存。向下滚动可修改本次 PNG 的数据和自动匹配条件。","MutedText"));
+        Section(TemplatePane,"模板名称与实际纸张尺寸");
         Line(TemplatePane,"模板名称",EditText(t.Title,s=>t.Title=s.Trim()));
         Line(TemplatePane,"宽度 mm",Num(t.Width,v=>t.Width=v,10,106));
         Line(TemplatePane,"高度 mm",Num(t.Height,v=>t.Height=v,8,300));
@@ -378,6 +461,7 @@ public partial class DesignPage:UserControl
         foreach(var key in t.Keys())
             Line(TemplatePane,Fields.Label(key),EditText(PreviewValues().GetValueOrDefault(key,""),s=>input[key]=s.Trim()));
         Section(TemplatePane,"用于自动匹配的商品规格");
+        TemplatePane.Children.Add(Ui.Text("套用照片时，程序用以下信息选择模板。填写这款产品共用的规格。","MutedText"));
         foreach(string key in Fields.SpecKeys)Line(TemplatePane,Fields.Label(key),EditText(t.Match.GetValueOrDefault(key,""),s=>{
             if(string.IsNullOrWhiteSpace(s))t.Match.Remove(key);else t.Match[key]=s.Trim();
         }));
@@ -421,7 +505,7 @@ public partial class DesignPage:UserControl
             else t=desk.Library.Save(t,false);
             var edited=input;
             Open(t,source,false);
-            input=edited;
+            input=edited;ShowProperties();
             Invalidate(false);
             desk.Tell("已保存  ·  "+t.Display+"    可以直接导出 PNG 或到模板库导出模板包");
             return true;

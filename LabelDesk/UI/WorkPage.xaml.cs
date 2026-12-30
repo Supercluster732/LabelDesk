@@ -19,7 +19,6 @@ public partial class WorkPage : UserControl
     {
         desk=owner;Active=desk.Default;
         InitializeComponent();
-        TemplatePicker.ItemsSource=desk.Library.Templates;
         Board.SizeChanged+=(_,_)=>UpdateZoom();
         Board.ZoomChanged+=UpdateZoom;
         debounce.Tick+=(_,_)=>{debounce.Stop();Evaluate();};
@@ -54,7 +53,7 @@ public partial class WorkPage : UserControl
         foreach(var row in desk.Rows)row.Check(desk.Library.Find(row.MatchedId));
         Scan.CheckDuplicates(desk.Rows,s=>desk.Library.Find(s.MatchedId));
         refreshing=true;
-        var selected=desk.Library.Find(ImportTemplate?.Id);
+        var selected=desk.Library.Templates.FirstOrDefault(p=>p.Id==ImportTemplate?.Id);
         ImportPicker.ItemsSource=new object[]{"自动匹配已有模板"}.Concat(desk.Library.Templates).ToList();
         ImportPicker.SelectedItem=selected??ImportPicker.Items[0];
         if(Current==null)Active=selected??desk.Default;
@@ -91,7 +90,14 @@ public partial class WorkPage : UserControl
         var row=Current;
         Active=desk.Library.Find(row?.MatchedId)??Active;
         if(row==null)Active=ImportTemplate??desk.Default;
-        refreshing=true;TemplatePicker.SelectedItem=desk.Library.Find(row?.MatchedId);refreshing=false;
+        var bound=desk.Library.Find(row?.MatchedId);
+        bool archived=bound!=null&&desk.Library.Removed.Contains(bound);
+        refreshing=true;
+        var choices=desk.Library.Templates.ToList();
+        if(archived)choices.Add(bound!);
+        TemplatePicker.ItemsSource=choices;
+        TemplatePicker.SelectedItem=bound;
+        refreshing=false;
         EmptyPreview.Visibility=row==null&&ImportTemplate==null?Visibility.Visible:Visibility.Collapsed;
         RowTools.Visibility=row==null?Visibility.Collapsed:Visibility.Visible;
         Missing.Visibility=row is {MatchedId:null}?Visibility.Visible:Visibility.Collapsed;
@@ -110,7 +116,9 @@ public partial class WorkPage : UserControl
         DemoTag.Visibility=row==null&&ImportTemplate!=null?Visibility.Visible:Visibility.Collapsed;
         FixRow.Visibility=row==null?Visibility.Collapsed:Visibility.Visible;
         CropCard.Visibility=Visibility.Collapsed;
-        HeaderNote.Text=row==null?"选择已有模板，导入照片后核对并导出 PNG。":Truncate(row.DisplayName,38);
+        HeaderNote.Text=archived?"模板已移除，本张照片仍保留原绑定。":
+            desk.Library.Templates.Count==0?"请到模板库恢复或导入模板。":
+            row==null?"选择已有模板，导入照片后核对并导出 PNG。":Truncate(row.DisplayName,38);
         HeaderNote.ToolTip=row?.DisplayName;
         Populate();
         Evaluate();

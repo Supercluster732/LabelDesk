@@ -21,13 +21,13 @@ public partial class DeskWindow : Window
     internal readonly ShelfPage Shelf;
     internal readonly DevicePage Device;
     internal readonly List<Scan> Rows=[];
-    internal Layout Default=>Library.Templates.FirstOrDefault(p=>p.Approved)??Library.Templates.First();
+    internal Layout Default=>Library.Templates.FirstOrDefault(p=>p.Approved)??Library.Templates.FirstOrDefault()??Library.Removed.First();
     CancellationTokenSource? cancel;
     public DeskWindow():this(null){}
     public DeskWindow(string? profile)
     {
         Library=new Library(profile);
-        if(Library.Templates.Count==0)throw new IOException("未找到基础模板，请完整解压程序文件夹。"+string.Join(" ",Library.Warnings));
+        if(Library.Templates.Count==0&&Library.Removed.Count==0)throw new IOException("未找到基础模板，请完整解压程序文件夹。"+string.Join(" ",Library.Warnings));
         Printer=PrinterSettings.Load(Library.SettingsPath);
         InitializeComponent();
         var display=SystemParameters.WorkArea;

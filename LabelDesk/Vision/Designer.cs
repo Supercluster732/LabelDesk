@@ -196,8 +196,9 @@ public static class Designer
                 bool frame=k=="demo";
                 var e=new Element{Kind=Kind.Text,Name=name,Content=content,Font=type.Face(line.Text),
                     Frame=frame,Center=frame,NeedsReview=flagged,Stroke=.14};
-                var visible=e.Resolve(s.Values);
                 var ink=frame?type.Ink(new Mark(r.X+.28,r.Y+.28,r.W-.56,r.H-.56),false):r;
+                type.FitPunctuation(e,s.Values,ink);
+                var visible=e.Resolve(s.Values);
                 e.TextMm=Math.Clamp(PhotoType.Em(visible,e.Font,ink),.6,7);
                 if(stamp&&frameArea is {} triangle)
                 {

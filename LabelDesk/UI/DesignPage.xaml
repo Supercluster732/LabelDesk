@@ -49,28 +49,48 @@
    </Border>
    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="15,12,12,12">
     <Grid>
-      <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel LastChildFill="False">
-        <Button x:Name="SelectObject" DockPanel.Dock="Left" Style="{StaticResource Small}" Click="ObjectTab" Content="对象属性" Margin="0,0,7,0" VerticalAlignment="Center"/>
-        <Button x:Name="SelectTemplate" DockPanel.Dock="Left" Style="{StaticResource Small}" Click="TemplateTab" Content="版式与字段" VerticalAlignment="Center"/>
-        <Button x:Name="Review" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ReviewNext" Content="待核对"/>
+        <Button x:Name="SelectObject" DockPanel.Dock="Left" Style="{StaticResource Small}" Click="ObjectTab" Content="逐项核对" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <Button x:Name="SelectTemplate" DockPanel.Dock="Left" Style="{StaticResource Small}" Click="TemplateTab" Content="纸张与数据" VerticalAlignment="Center"/>
+        <Button x:Name="Review" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ReviewNext" Content="待核对" ToolTip="跳到下一个待核对项目，保留本项的标记"/>
       </DockPanel>
       <ScrollViewer x:Name="Pane" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,4,5,0">
         <StackPanel>
           <StackPanel x:Name="ElementPane">
-            <ComboBox x:Name="Select" SelectionChanged="SelectedChanged" Margin="0,1,0,7"/>
-            <DockPanel Margin="0,2,0,8">
-              <Button DockPanel.Dock="Right" Content="删除" Style="{StaticResource Flat}" Foreground="#AD3939" Click="Remove"/>
-              <Button DockPanel.Dock="Right" Content="复制" Style="{StaticResource Flat}" Click="Duplicate"/>
-              <CheckBox x:Name="Fixed" Content="锁定位置" Click="Lock" VerticalAlignment="Center"/>
-            </DockPanel>
-            <StackPanel x:Name="Props"/>
+            <TextBlock Text="点击左侧标签，或在这里选择要核对的内容" Style="{StaticResource MutedText}" Margin="0,0,0,5" TextWrapping="Wrap"/>
+            <ComboBox x:Name="Select" SelectionChanged="SelectedChanged" Margin="0,0,0,8"/>
+            <Border Background="#F1F6F7" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+              <StackPanel>
+                <TextBlock x:Name="SourceLabel" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                <Image x:Name="ReferenceImage" Margin="0,6,0,1" MaxHeight="85" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock x:Name="Instruction" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="18"/>
+              </StackPanel>
+            </Border>
+            <StackPanel x:Name="Basics"/>
+            <Expander x:Name="Advanced" Header="高级调整 · 位置、样式和字段" Margin="0,9,0,2" Foreground="{StaticResource Ink}" HorizontalContentAlignment="Stretch">
+              <StackPanel Margin="0,6,0,0">
+                <DockPanel Margin="0,2,0,8">
+                  <Button DockPanel.Dock="Right" Content="删除" Style="{StaticResource Flat}" Foreground="#AD3939" Click="Remove"/>
+                  <Button DockPanel.Dock="Right" Content="复制" Style="{StaticResource Flat}" Click="Duplicate"/>
+                  <CheckBox x:Name="Fixed" Content="锁定位置" Click="Lock" VerticalAlignment="Center"/>
+                </DockPanel>
+                <StackPanel x:Name="Props"/>
+                <Button Content="我已核对全部项目" x:Name="Approve" Click="ReviewAll" Margin="0,12,0,6" Style="{StaticResource Small}"/>
+              </StackPanel>
+            </Expander>
           </StackPanel>
           <StackPanel x:Name="TemplatePane" Visibility="Collapsed"/>
-          <Button Content="检查版式和条码" Click="Check" Margin="0,16,0,6"/>
-          <Button Content="确认全部待核对对象" x:Name="Approve" Click="ReviewAll" Margin="0,1,0,6"/>
         </StackPanel>
       </ScrollViewer>
+      <StackPanel Grid.Row="2" Margin="0,7,5,0">
+        <TextBlock x:Name="NextStep" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,7"/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button x:Name="ConfirmPart" Style="{StaticResource Primary}" Content="确认，继续下一项" Click="ConfirmCurrent" Margin="0,0,7,0" Padding="6,7"/>
+          <Button x:Name="InspectButton" Grid.Column="1" Content="检查版式和条码" Click="Check" Padding="8,7"/>
+        </Grid>
+      </StackPanel>
     </Grid>
    </Border>
   </Grid>

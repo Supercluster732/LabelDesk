@@ -17,6 +17,8 @@ class Verify
         Directory.CreateDirectory(".work/verify");
         if(args.FirstOrDefault()=="bt-edit")return BtwChecks.Edit(args[1]);
         if(args.FirstOrDefault()=="bt-second")return BtwChecks.Second();
+        if(args.FirstOrDefault()=="punctuation")return PunctuationChecks.Run(args.ElementAtOrDefault(1));
+        if(args.FirstOrDefault()=="manage")return Gui.Manage();
         if(args.FirstOrDefault()=="workflow")return WorkflowChecks.Run();
         if(args.FirstOrDefault()=="captions")return CaptionChecks.Run();
         if(args.FirstOrDefault()=="new-layouts")return NewLayouts.Run(args.Skip(1).ToArray());

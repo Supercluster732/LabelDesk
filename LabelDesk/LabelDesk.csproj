@@ -8,7 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>LabelDesk</RootNamespace>
     <AssemblyName>LabelDesk</AssemblyName>
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Product>LabelDesk 标签工作台</Product>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

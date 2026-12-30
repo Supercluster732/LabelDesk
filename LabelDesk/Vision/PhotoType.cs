@@ -17,7 +17,8 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
     public bool ChineseUncertain {get;private set;}=true;
     public bool LatinUncertain {get;private set;}=true;
     public string Notes {get;private set;}="";
-    static bool Cjk(string s)=>s.Any(c=>c is >= '\u3400' and <= '\u9fff');
+    static bool Cjk(string s)=>s.Any(IsHan);
+    static bool IsHan(char c)=>c is >= '\u3400' and <= '\u9fff';
 
     public Mark Ink(Mark region,bool expand=true)
     {
@@ -138,6 +139,116 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
         var ratio=(double)rect.Width/rect.Height*h/w;
         return best-.13*Math.Min(1,Math.Abs(Math.Log(ratio)));
     }
+    // Compare the finished line, including resolved fields. Keep the matching
+    // data, codes, and punctuation inside URLs and numbers untouched.
+    public void FitPunctuation(Element e,Values values,Mark ink)
+    {
+        if(e.Kind!=Kind.Text||e.Frame||e.Content.Length is <3 or >110)return;
+        var rect=Pixels(ink);
+        if(rect.Height<8||rect.Width<15)return;
+        string content=e.Content;
+        const string narrow=":,;!?()",wide="：，；！？（）";
+        var candidates=Regex.Matches(content,@" *[:：,，;；!！?？()（）] *");
+        if(candidates.Count is 0 or >12)return;
+        // A URL may contain Han characters and delimiters in its path/query.
+        // The separator before the address still belongs to the field title.
+        var addresses=Regex.Matches(content,@"(?:[a-z]+://|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?=[:/?#]))\S+",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        bool InAddress(Match token)=>addresses.Any(a=>a.Index<token.Index+token.Length&&token.Index<a.Index+a.Length);
+        // Try both brackets as a pair before scoring individual glyphs.
+        foreach(Match pair in Regex.Matches(content,@"[(（]([^()（）]+)[)）]").Reverse())
+        {
+            if(InAddress(pair))continue;
+            if(!Cjk(pair.Value)&&!(pair.Index>0&&IsHan(content[pair.Index-1])))continue;
+            string inner=pair.Groups[1].Value;
+            double best=Similarity(e.Resolve(values),e.Font,ink);
+            foreach(string variant in new[]{"("+inner+")","（"+inner+"）"})
+            {
+                var trial=content[..pair.Index]+variant+content[(pair.Index+pair.Length)..];
+                double score=Similarity(Fields.Tokens.Replace(trial,m=>values.GetValueOrDefault(m.Groups[1].Value,"")),e.Font,ink);
+                if(score>.35&&score>best+.018){content=trial;best=score;}
+            }
+        }
+        foreach(Match token in candidates.Reverse())
+        {
+            if(InAddress(token))continue;
+            int index=token.Index;
+            string before=content[..index],after=content[(index+token.Length)..];
+            char ch=token.Value.Trim()[0];
+            int k=Math.Max(narrow.IndexOf(ch),wide.IndexOf(ch));
+            bool chinese=before.Length>0&&IsHan(before[^1])||after.Length>0&&IsHan(after[0]);
+            if(!chinese&&!(k==0&&before=="CMIIT ID"))continue;
+            if(k==0&&(before.Length==0||after.Length==0||after.StartsWith("//")||
+                before.Contains("://")||char.IsDigit(before[^1])&&char.IsDigit(after[0])))continue;
+            string Resolve(string format)=>Fields.Tokens.Replace(format,m=>values.GetValueOrDefault(m.Groups[1].Value,""));
+            var head=Resolve(before);
+            var body=Resolve(after);
+            if(head.Length+body.Length>96||k==0&&(head.Length==0||body.Length==0))continue;
+            var options=new List<string>{token.Value,narrow[k].ToString(),wide[k].ToString()};
+            if(k<=4)options.Add(narrow[k]+" ");
+            if(k==0)options.AddRange([":  "," :"," : "]);
+            var gap=k==0?ColonGap(rect,head,body,e.Font):null;
+            double Score(string sep)
+            {
+                string line=head+sep+body;
+                double score=Similarity(line,e.Font,ink);
+                if(gap==null||score<=0)return score;
+                // A long line can have the right length even when the body
+                // starts too early. Also compare the two adjacent blank runs.
+                using var font=Typeface(e.Font,100);
+                font.MeasureText(line,out var bounds);
+                float prefix=font.MeasureText(head,out var l);
+                float space=font.MeasureText(sep,out var dots);
+                font.MeasureText(body,out var r);
+                double scale=rect.Width/bounds.Width;
+                double left=(prefix+dots.Left-l.Right)*scale,right=(space+r.Left-dots.Right)*scale;
+                double error=Math.Abs(gap.Value.left-left)+Math.Abs(gap.Value.right-right);
+                return .4*score+.6*(1-Math.Min(1,error/(rect.Height*.55)));
+            }
+            var best=token.Value;
+            double baseline=Score(best),maximum=baseline;
+            foreach(string option in options.Distinct().Skip(1))
+            {
+                var score=Score(option);
+                if(score>maximum){best=option;maximum=score;}
+            }
+            if(maximum>=.35&&maximum>baseline+.018)
+                content=before+best+after;
+        }
+        e.Content=content;
+    }
+    // A colon has two separated dots in a narrow column. Require both
+    // strokes, and use the font only to restrict the search to the title end.
+    (int left,int right,int split)? ColonGap(Rect rect,string head,string body,string family)
+    {
+        using var f=Typeface(family,100);
+        f.MeasureText(head+": "+body,out var line);
+        if(line.Width<=0)return null;
+        double aim=(f.MeasureText(head)-line.Left+f.MeasureText(":")*.5)*rect.Width/line.Width;
+        using var roi=new Mat(mask,rect);
+        using var profile=new Mat();
+        Cv2.Reduce(roi,profile,ReduceDimension.Row,ReduceTypes.Max,MatType.CV_8U);
+        profile.GetArray(out byte[] cols);
+        int h=rect.Height;
+        for(int x=1;x<cols.Length-1;x++)
+        {
+            if(cols[x]==0||cols[x-1]!=0||Math.Abs(x-aim)>.52*h)continue;
+            int end=x+1;
+            while(end<cols.Length&&cols[end]>0)end++;
+            if(end-x>Math.Max(2,h*.23))continue;
+            using var glyph=new Mat(roi,new Rect(x,0,end-x,h));
+            using var rows=new Mat();
+            Cv2.Reduce(glyph,rows,ReduceDimension.Column,ReduceTypes.Max,MatType.CV_8U);
+            rows.GetArray(out byte[] scan);
+            var bands=Enumerable.Range(0,h).Where(i=>scan[i]!=0&&(i==0||scan[i-1]==0)).ToArray();
+            if(bands.Length!=2||bands[1]-bands[0]<.23*h||scan.Count(v=>v!=0)>h*.54)continue;
+            int prev=x-1,next=end;
+            while(prev>=0&&cols[prev]==0)prev--;
+            while(next<cols.Length&&cols[next]==0)next++;
+            if(prev>=0&&next<cols.Length)return (x-prev-1,next-end,(next+end)/2);
+        }
+        return null;
+    }
     public void Choose(IReadOnlyList<TextLine> lines)
     {
         string[] cn=["HarmonyOS Sans SC","Microsoft YaHei","SimHei","DengXian","Noto Sans SC","SimSun"];
@@ -243,10 +354,10 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
     public bool TryFieldPair(Element row,string printed,Mark ink,out Element label,out Element value)
     {
         label=value=row;
-        int colon=row.Content.IndexOf(':');
+        int colon=row.Content.IndexOfAny([':', '：']);
         if(colon<2||colon>22||row.Frame||printed.Length<colon+4)return false;
         var title=row.Content[..(colon+1)];
-        if(!(Cjk(title)||title=="CMIIT ID:")||!printed.StartsWith(title,StringComparison.Ordinal))return false;
+        if(!(Cjk(title)||title[..^1]=="CMIIT ID")||!printed.StartsWith(title,StringComparison.Ordinal))return false;
         var body=printed[title.Length..].TrimStart();
         if(body.Length<3||Cjk(body)||!char.IsAsciiLetterOrDigit(body[0]))return false;
         var rect=Pixels(ink);
@@ -263,7 +374,8 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
         using var profile=new Mat();
         Cv2.Reduce(pixels,profile,ReduceDimension.Row,ReduceTypes.Max,MatType.CV_8U);
         profile.GetArray(out byte[] cols);
-        int split=Enumerable.Range(1,rect.Width-2).Where(i=>Math.Abs(i-aim)<=tolerance&&cols[i]==0)
+        var gap=ColonGap(rect,id,body,row.Font);
+        int split=gap?.split??Enumerable.Range(1,rect.Width-2).Where(i=>Math.Abs(i-aim)<=tolerance&&cols[i]==0)
             .OrderBy(i=>Math.Abs(i-aim)).FirstOrDefault();
         if(split==0)return false;
         bool Measure(Element piece,string text,Rect box)
@@ -272,14 +384,40 @@ internal sealed class PhotoType(Mat gray,Mat mask,double width,double height)
             var size=Em(text,piece.Font,region);
             if(size<row.TextMm*.82||size>row.TextMm*1.18)return false;
             piece.TextMm=size;piece.NeedsReview=false;
-            FitLine(piece,text,region);
-            if(piece.NeedsReview)return false;
-            piece.NeedsReview=row.NeedsReview||Uncertain(text);
+            var confidence=FitLine(piece,text,region);
+            if(confidence<.70)return false;
+            if(gap is {} measured&&measured.right>=Math.Max(2,rect.Height*.24))
+            {
+                if(Math.Abs(piece.X-region.X)>region.H*.4)return false;
+                using var font=Typeface(piece.Font,(float)(piece.TextMm*Render.Scale));
+                font.MeasureText(text,out var bounds);
+                double span=bounds.Width/Render.Scale;
+                if(piece==left&&Math.Abs(span-region.W)>.35)return false;
+                // The detected line may stop above a descender. In that case
+                // its left edge is the stem, while the rendered bounds include
+                // the overhang. Use the far end when it confirms the fit.
+                double endAligned=region.X+region.W-span;
+                bool overhang=bounds.Left<0&&Math.Abs(piece.X-endAligned)<=1/sx;
+                double target=piece==left||overhang?endAligned:region.X;
+                // Subpixel template matching is more precise than snapping a
+                // good fit back to a whole pixel of the source photograph.
+                if(Math.Abs(piece.X-target)>1/sx)
+                {
+                    piece.X=Mm(target);
+                    piece.W=Mm(Math.Min(width-piece.X,Math.Max(span+.2,Render.TextWidth(text,piece)+.12)));
+                    if(piece.X<0||piece.W<span)return false;
+                }
+            }
+            else if(piece.NeedsReview)return false;
+            piece.NeedsReview|=row.NeedsReview||Uncertain(text);
             return true;
         }
         if(!Measure(left,title,new(rect.X,rect.Y,split,rect.Height))||
            !Measure(right,body,new(rect.X+split,rect.Y,rect.Width-split,rect.Height)))return false;
-        if(left.X+Render.TextWidth(title,left)>right.X+.15)return false;
+        // A full-width colon can include an empty advance beyond its last dot.
+        using var titleFont=Typeface(left.Font,(float)(left.TextMm*Render.Scale));
+        titleFont.MeasureText(title,out var titleBounds);
+        if(left.X+titleBounds.Width/Render.Scale>right.X)return false;
         label=left;value=right;
         return true;
     }
