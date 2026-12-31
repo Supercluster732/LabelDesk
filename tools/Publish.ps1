@@ -27,9 +27,11 @@ PaddleOCR PP-OCRv4 Chinese detection and recognition, ONNX models from rapidocr_
 https://github.com/PaddlePaddle/PaddleOCR
 https://github.com/RapidAI/RapidOCR
 See the adjacent license and notice files for .NET, ONNX Runtime, HarfBuzzSharp and SkiaSharp.
-Fonts, printer drivers and BarTender are installed separately and are not distributed here.
+HarmonyOS Sans Fonts (SC Regular and Bold), Copyright 2021 Huawei Device Co., Ltd.
+See assets/HarmonyOS-Sans-LICENSE.txt for the HarmonyOS Sans Fonts License Agreement.
+Other fonts, printer drivers and BarTender are installed separately and are not distributed here.
 '@ | Set-Content "$notices/README.txt" -Encoding utf8
-foreach($p in 'LabelDesk.exe','hostfxr.dll','coreclr.dll','onnxruntime.dll','OpenCvSharpExtern.dll','libSkiaSharp.dll','libHarfBuzzSharp.dll','assets/操作指南.html','assets/Enjoy100.tlabel','assets/ocr/ch_PP-OCRv4_det_infer.onnx','assets/ocr/ch_PP-OCRv4_rec_infer.onnx'){
+foreach($p in 'LabelDesk.exe','hostfxr.dll','coreclr.dll','onnxruntime.dll','OpenCvSharpExtern.dll','libSkiaSharp.dll','libHarfBuzzSharp.dll','assets/操作指南.html','assets/HarmonyOS-Sans-LICENSE.txt','assets/Enjoy100.tlabel','assets/ocr/ch_PP-OCRv4_det_infer.onnx','assets/ocr/ch_PP-OCRv4_rec_infer.onnx'){
     if(!(Test-Path "$out/$p" -PathType Leaf)){throw "Missing $p"}
 }
 $bad=Get-ChildItem $out -File -Recurse | Where-Object Name -Match '\.(prn|png|jpe?g|btw|pdb|log)$|^printer.json$'

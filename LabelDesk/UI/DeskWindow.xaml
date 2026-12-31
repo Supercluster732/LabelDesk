@@ -1,6 +1,6 @@
 <Window x:Class="LabelDesk.UI.DeskWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Style="{StaticResource {x:Type Window}}" Title="LabelDesk V2.0.2  ·  标签工作台" Width="1360" Height="880" MinWidth="1000" MinHeight="680" WindowStartupLocation="CenterScreen"
+ Style="{StaticResource {x:Type Window}}" Title="LabelDesk V2.0.3  ·  标签工作台" Width="1360" Height="880" MinWidth="1000" MinHeight="680" WindowStartupLocation="CenterScreen"
  AllowDrop="True" Drop="OnFiles" PreviewKeyDown="HotKey" Closing="ClosingWindow">
  <Grid Background="#F2F5F7">
    <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -18,7 +18,7 @@
        <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,16">
          <Button x:Name="NavPrint" Style="{StaticResource Rail}" Click="DeviceClick"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE749;" HorizontalAlignment="Center" FontSize="21" Margin="0,0,0,8"/><TextBlock Text="打印设置"/></StackPanel></Button>
          <Button Style="{StaticResource Rail}" Click="HelpClick" ToolTip="操作指南  F1"><StackPanel><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE897;" HorizontalAlignment="Center" FontSize="18" Margin="0,0,0,7"/><TextBlock Text="帮助" HorizontalAlignment="Center"/></StackPanel></Button>
-         <TextBlock Text="V2.0.2" HorizontalAlignment="Center" FontSize="11" Foreground="#93ABBA" Margin="0,8,0,0"/>
+         <TextBlock Text="V2.0.3" HorizontalAlignment="Center" FontSize="11" Foreground="#93ABBA" Margin="0,8,0,0"/>
        </StackPanel>
      </DockPanel>
    </Border>
@@ -28,6 +28,7 @@
      <Border Grid.Row="1" Background="White" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="19,0">
        <DockPanel>
          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+           <TextBlock Style="{StaticResource MutedText}" Text="已内置 HarmonyOS Sans Fonts"/>
            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="12,0,6,0" Foreground="{StaticResource Accent}"/>
            <TextBlock Style="{StaticResource MutedText}" Text="本地识别"/>
            <Border Width="1" Height="12" Background="{StaticResource Line}" Margin="15,0"/>

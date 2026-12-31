@@ -1,16 +1,16 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LabelDesk V2.0.2 · 手机盒标签操作指南</title>
+<title>LabelDesk V2.0.3 · 手机盒标签操作指南</title>
 <style>
 *{box-sizing:border-box}body{font:16px/1.78 "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;max-width:880px;margin:36px auto;padding:0 24px 48px;color:#1b3442}header{border-bottom:2px solid #dfe9e9;padding-bottom:12px}h1{margin:2px 0 8px;font-size:30px}h2{margin:30px 0 6px;color:#005e55;font-size:21px}p,li{margin:6px 0}ol{padding-left:24px}aside{background:#eff7f5;border-left:4px solid #008378;padding:12px 16px;margin:22px 0}a{color:#00695e;text-underline-offset:3px}kbd,code{font:14px/1.6 Consolas,monospace;background:#edf1f4;border-radius:4px;padding:2px 5px}small{color:#506a77}nav{display:flex;flex-wrap:wrap;gap:5px 22px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #dce5e6;text-align:left;vertical-align:top}td:first-child{white-space:nowrap;color:#006054}th{background:#eff5f6}@media(max-width:600px){body{padding:0 14px;font-size:15px}h1{font-size:24px}td:first-child{white-space:normal}}@media print{body{margin:0;font-size:11pt}h2{break-after:avoid}tr{break-inside:avoid}nav{display:none}}
 </style></head><body>
-<header><small>LabelDesk V2.0.2　/　Windows x64　/　600 dpi</small>
+<header><small>LabelDesk V2.0.3　/　Windows x64　/　600 dpi</small>
 <h1>制作新版式与套用已有模板</h1>
 <nav><a href="#apply">套用模板</a><a href="#new">制作模板</a><a href="#check">校正与核对</a><a href="#editor">右栏操作</a><a href="#manage">批量管理</a><a href="#files">导出与换机</a><a href="#print">实机校准</a></nav></header>
 <aside><strong>已有版式，选「套用模板」</strong>，每张照片生成一条单机记录。<br><strong>需要新版式，选「制作模板」</strong>，用一张样图制作可重复使用的模板。两页的照片分开管理。</aside>
 <p>完整解压后运行 <code>LabelDesk.exe</code>。识别、制模和 PNG 导出在本机完成，无需连接打印机或安装 BarTender。若系统提示缺少原生运行库，请安装 Microsoft Visual C++ v14 x64 运行库。</p>
-<p>内置畅享 100 Pro Max v5 模板使用 <strong>HarmonyOS Sans SC Regular 2.400（鸿蒙黑体）</strong>。字体需另行安装，可从<a href="https://developer.huawei.com/images/download/next/HarmonyOS-Sans.zip">华为官方下载包</a>获取。安装后重启 LabelDesk。新照片的字体从本机可用字形中匹配，请叠加原图核对。</p>
+<p>内置畅享 100 Pro Max v5 模板使用 <strong>HarmonyOS Sans SC Regular 2.400（鸿蒙黑体）</strong>。程序已内置常规和粗体，无需安装。<a href="HarmonyOS-Sans-LICENSE.txt">HarmonyOS Sans Fonts 使用许可</a>。新照片会从内置字体和系统字体中匹配字形，请叠加原图核对。</p>
 <h2 id="apply">套用模板，导出单机标签</h2>
 <ol>
 <li>在「套用模板」页右上角选择「新照片使用」。整批为同一版式时直接指定模板。混合导入可选「自动匹配已有模板」。</li>
@@ -51,7 +51,7 @@
 <table><thead><tr><th>用途</th><th>操作与内容</th></tr></thead><tbody>
 <tr><td>当前 PNG</td><td>在“新模板草稿”或“编辑模板”页打开“纸张与数据”，核准当前 PNG 的字段值，点“导出 PNG”。图中不包含原照、标尺或橙色框。套用页选中已核对记录也可直接导出。</td></tr>
 <tr><td>示例 PNG</td><td>在模板库点“示例 PNG”。设备号码和日期是演示占位值。请勿把示例当成单机成品。</td></tr>
-<tr><td>可编辑模板</td><td>按 <kbd>Ctrl + S</kbd> 保存版本，再在模板库导出 <code>.tlabel</code>。仅保存版式、图标、字段绑定和用于匹配的规格。当前 PNG 的字段值不会随模板包保存。换机后安装对应字体再导入。</td></tr>
+<tr><td>可编辑模板</td><td>按 <kbd>Ctrl + S</kbd> 保存版本，再在模板库导出 <code>.tlabel</code>。仅保存版式、图标、字段绑定和用于匹配的规格。当前 PNG 的字段值不会随模板包保存。鸿蒙黑体随程序提供。使用其他字体时，请在新电脑上安装对应字体。</td></tr>
 </tbody></table>
 <p>照片及单机图片可能包含设备号码，请单独保管。模板和打印设置在 <code>%LOCALAPPDATA%\LabelDesk</code>。V2.0 暂停生成 BTW。已有 BTW 文件可保留供以后调整，不需要转换或删除。</p>
 <h2 id="print">连接 TX610 后校准</h2>

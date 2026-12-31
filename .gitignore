@@ -18,6 +18,8 @@ dist/
 *.csv
 *.prn
 *.ttf
+!LabelDesk/Fonts/HarmonyOS_SansSC_Regular.ttf
+!LabelDesk/Fonts/HarmonyOS_SansSC_Bold.ttf
 *.otf
 .env*
 __pycache__/

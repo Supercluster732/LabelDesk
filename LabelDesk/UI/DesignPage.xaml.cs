@@ -423,10 +423,10 @@ public partial class DesignPage:UserControl
             {
                 var hint=Ui.Text("原照字形匹配建议\n"+source.FontEstimate,"MutedText");
                 hint.Margin=new(0,0,0,8);
-                hint.ToolTip="依据原照与本机字体的笔画轮廓估算。请叠加原照核对，实际输出使用下方所选字体。";
+                hint.ToolTip="依据原照与可用字体的笔画轮廓估算。请叠加原照核对，实际输出使用下方所选字体。";
                 Props.Children.Add(hint);
             }
-            var fonts=new ComboBox{ItemsSource=new[]{p.Font,"Microsoft YaHei","Microsoft YaHei UI","SimHei","SimSun","Arial","Segoe UI","Consolas"}
+            var fonts=new ComboBox{ItemsSource=new[]{p.Font,Render.HarmonyFamily,"Microsoft YaHei","Microsoft YaHei UI","SimHei","SimSun","Arial","Segoe UI","Consolas"}
                 .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).Order()).Distinct().ToArray(),SelectedIndex=0};
             fonts.SelectionChanged+=(_,_)=>{Push();p.Font=fonts.SelectedItem.ToString()!;p.NativeFit=null;Invalidate();};
             Line(Props,"字体",fonts);

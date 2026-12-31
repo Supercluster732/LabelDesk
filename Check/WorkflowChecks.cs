@@ -18,6 +18,14 @@ internal static class WorkflowChecks
             try{act();return false;}catch(InvalidDataException){return true;}
         }
         var t=Library.Read(Path.Combine(AppContext.BaseDirectory,"assets","Enjoy100.tlabel"));
+        Render.CheckFonts(t);
+        foreach(var bold in new[]{false,true})
+        {
+            var face=Render.Face(Render.HarmonyFamily,bold);
+            using var font=new SkiaSharp.SKFont(face,36);
+            Test("HarmonyOS SC "+(bold?"Bold":"Regular"),face.FamilyName==Render.HarmonyFamily
+                && face.FontWeight==(bold?700:400) && font.ContainsGlyphs("鸿蒙黑体 ABC123"));
+        }
         var valid=t.Sample();
         foreach(var date in new[]{"2000.02.29","2026.09","2026/12/31","2026-09"})
             Test("valid date "+date,Fields.Validate(t,new(valid){["date"]=date}).Count==0);

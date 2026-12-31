@@ -33,6 +33,16 @@ public static class Render
     public const double Scale=Dpi/25.4;
     public static int Px(double mm)=>(int)Math.Round(mm*Scale);
     public static double Mm(double px)=>px/Scale;
+    internal const string HarmonyFamily="HarmonyOS Sans SC";
+    static SKTypeface HarmonyFace(bool bold)
+    {
+        var resource=bold?"HarmonyOS_SansSC_Bold.ttf":"HarmonyOS_SansSC_Regular.ttf";
+        using var stream=typeof(Render).Assembly.GetManifestResourceStream(resource)
+            ??throw new InvalidDataException("缺少内置鸿蒙黑体，请重新解压程序包。");
+        using var data=SKData.Create(stream);
+        return SKTypeface.FromData(data)
+            ??throw new InvalidDataException("无法读取内置鸿蒙黑体，请重新解压程序包。");
+    }
     private static readonly Dictionary<string,SKTypeface> Faces=new();
     internal static SKTypeface Face(string family,bool bold)
     {
@@ -40,7 +50,9 @@ public static class Render
         {
             var key=family+(bold?"**":"");
             if(Faces.TryGetValue(key,out var f))return f;
-            f=SKFontManager.Default.MatchFamily(family,bold?SKFontStyle.Bold:SKFontStyle.Normal)
+            f=family.Equals(HarmonyFamily,StringComparison.OrdinalIgnoreCase)||family=="鸿蒙黑体"
+                ? HarmonyFace(bold)
+                : SKFontManager.Default.MatchFamily(family,bold?SKFontStyle.Bold:SKFontStyle.Normal)
                 ??throw new InvalidDataException($"缺少字体 {family}，请选择本机字体。");
             if(Faces.Count<120)Faces.Add(key,f);
             return f;
